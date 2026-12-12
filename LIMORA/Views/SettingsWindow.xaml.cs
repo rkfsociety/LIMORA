@@ -18,6 +18,7 @@ public partial class SettingsWindow : Window
     private const int DwmwaTextColor = 36;
 
     private readonly AppSettings _settings;
+    private bool _manualOffsetsInitialized;
 
     private readonly OverlayViewModel _preview;
     private readonly List<(string Key, CheckBox Box)> _choices = [];
@@ -60,11 +61,14 @@ public partial class SettingsWindow : Window
             _choices.Add((key, box));
         }
         RenderChoices();
+        _manualOffsetsInitialized = !_settings.AutomaticPosition;
         DisplayModeBox.ItemsSource = Enum.GetValues<DisplayMode>();
-        AnchorBox.ItemsSource = Enum.GetValues<OverlayAnchor>();
         DisplayModeBox.SelectedItem = _settings.DisplayMode;
-        AnchorBox.SelectedItem = _settings.Anchor;
-        AutomaticPositionBox.IsChecked = _settings.AutomaticPosition;
+        AutomaticPositionRadio.IsChecked = _settings.AutomaticPosition;
+        LeftPositionRadio.IsChecked = !_settings.AutomaticPosition &&
+                                      (_settings.Anchor == OverlayAnchor.BottomLeft ||
+                                       _settings.Anchor == OverlayAnchor.BottomCenter && _settings.OffsetX < 0);
+        RightPositionRadio.IsChecked = !_settings.AutomaticPosition && LeftPositionRadio.IsChecked != true;
         ShowOverlayBox.IsChecked = _settings.ShowOverlay;
         ShowResetTimeBox.IsChecked = _settings.ShowResetTime;
         OverlayFontSizeSlider.Value = _settings.OverlayFontSize;
@@ -74,8 +78,9 @@ public partial class SettingsWindow : Window
         WarningThresholdBox.Text = _settings.WarningThreshold.ToString(CultureInfo.InvariantCulture);
         CriticalThresholdBox.Text = _settings.CriticalThreshold.ToString(CultureInfo.InvariantCulture);
         StartWithWindowsBox.IsChecked = _settings.StartWithWindows;
-        AutomaticPositionBox.Checked += (_, _) => SetManualFieldsEnabled(false);
-        AutomaticPositionBox.Unchecked += (_, _) => SetManualFieldsEnabled(true);
+        AutomaticPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(false);
+        LeftPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(true);
+        RightPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(true);
         SetManualFieldsEnabled(!_settings.AutomaticPosition);
         GeneralButton.IsEnabled = false;
         AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdatePreview()));
@@ -163,7 +168,12 @@ public partial class SettingsWindow : Window
 
     private void SetManualFieldsEnabled(bool enabled)
     {
-        AnchorBox.IsEnabled = enabled;
+        if (enabled && !_manualOffsetsInitialized)
+        {
+            OffsetXBox.Text = "0";
+            OffsetYBox.Text = "0";
+            _manualOffsetsInitialized = true;
+        }
         OffsetXBox.IsEnabled = enabled;
         OffsetYBox.IsEnabled = enabled;
     }
@@ -218,8 +228,9 @@ public partial class SettingsWindow : Window
         _settings.Notifications = AlertsBox.IsChecked == true;
         _settings.DetailShortcut = ShortcutBox.IsChecked == true;
         _settings.AdaptiveRefresh = AdaptiveBox.IsChecked == true;
-        _settings.Anchor = AnchorBox.SelectedItem is OverlayAnchor anchor ? anchor : OverlayAnchor.BottomCenter;
-        _settings.AutomaticPosition = AutomaticPositionBox.IsChecked == true;
+        _settings.AutomaticPosition = AutomaticPositionRadio.IsChecked == true;
+        if (LeftPositionRadio.IsChecked == true) _settings.Anchor = OverlayAnchor.BottomLeft;
+        if (RightPositionRadio.IsChecked == true) _settings.Anchor = OverlayAnchor.BottomRight;
         _settings.ShowOverlay = ShowOverlayBox.IsChecked == true;
         _settings.OffsetX = offsetX;
         _settings.OffsetY = offsetY;

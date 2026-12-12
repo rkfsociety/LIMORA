@@ -104,12 +104,13 @@ internal static class Program
         dialog.Loaded += (_, _) =>
         {
             ((Controls.ComboBox)dialog.FindName("DisplayModeBox")).SelectedItem = DisplayMode.Adaptive;
+            ((Controls.RadioButton)dialog.FindName("LeftPositionRadio")).IsChecked = true;
             ((Controls.TextBox)dialog.FindName("WarningBox")).Text = "#FAB123";
             ((Controls.Button)dialog.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Controls.Button.ClickEvent));
             if (dialog.IsVisible) dialog.Close();
         };
         dialog.ShowDialog();
-        if (saved is not { DisplayMode: DisplayMode.Adaptive, WarningColor: "#FAB123" } || original.DisplayMode != DisplayMode.Compact)
+        if (saved is not { DisplayMode: DisplayMode.Adaptive, WarningColor: "#FAB123", AutomaticPosition: false, Anchor: OverlayAnchor.BottomLeft, OffsetY: 0 } || original.DisplayMode != DisplayMode.Compact)
             throw new InvalidOperationException("Settings dialog failed to save a separate copy.");
     }
 
