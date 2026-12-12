@@ -159,7 +159,7 @@ public sealed class UpdateService : IDisposable
                 Stop-Process -Id $watcher.ProcessId -Force
             }
             Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
-            [System.IO.File]::Replace($StagedPath, $ExecutablePath, $null)
+            [System.IO.File]::Move($StagedPath, $ExecutablePath, $true)
             Start-Process -FilePath $ExecutablePath
         }
         catch {
