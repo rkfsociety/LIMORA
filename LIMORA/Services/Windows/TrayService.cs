@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
+using LIMORA.ViewModels;
 using Forms = System.Windows.Forms;
 using LIMORA.Models;
 
@@ -67,6 +69,7 @@ public sealed class TrayService : IDisposable
         _menu.Items.Add(positionMenu);
         _menu.Items.Add(_calibrateItem);
         _menu.Items.Add(refreshItem);
+        _menu.Items.Add("Usage history…", null, (_, _) => _services.ShowHistory());
         _menu.Items.Add(settingsItem);
         _menu.Items.Add(_checkForUpdatesItem);
         _menu.Items.Add(_startWithWindowsItem);
@@ -88,6 +91,7 @@ public sealed class TrayService : IDisposable
             ContextMenuStrip = _menu,
             Visible = true
         };
+        _original = _icon.Icon!;
         _icon.DoubleClick += (_, _) => _services.ShowSettings();
     }
 
@@ -106,8 +110,46 @@ public sealed class TrayService : IDisposable
         }
     }
 
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(nint handle);
+
+    private Icon? _dynamic;
+    private readonly Icon _original;
+    private (int, string)? _rendered;
+
+    public void ShowLimits(IReadOnlyList<LimitWindow> windows, AppSettings settings)
+    {
+        var text = string.Join(" · ", windows.Select(w => $"{w.Name} {w.RemainingPercent}%" +
+            (w.ResetsAt is { } reset ? $" ↻ {OverlayViewModel.FormatResetTime(reset, w.DurationMinutes)}" : "")));
+        _icon.Text = text.Length > 127 ? text[..126] + "…" : text;
+        var min = windows.Min(w => w.RemainingPercent);
+        var color = OverlayViewModel.ColorFor(settings, min);
+        if (_rendered == (min, color)) return;
+        using var image = new Bitmap(32, 32);
+        using var g = Graphics.FromImage(image);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.FillEllipse(Brushes.Black, 0, 0, 32, 32);
+        using var brush = new SolidBrush(ColorTranslator.FromHtml(color));
+        using var font = new Font("Segoe UI", min == 100 ? 15 : 21, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(min.ToString(), font, brush, new PointF(16, 15), format);
+        var handle = image.GetHicon();
+        try
+        {
+            using var borrowed = Icon.FromHandle(handle);
+            var next = (Icon)borrowed.Clone();
+            _icon.Icon = next;
+            _dynamic?.Dispose();
+            _dynamic = next;
+            _rendered = (min, color);
+        }
+        finally { DestroyIcon(handle); }
+    }
+
     public void SetStatus(string text)
     {
+        _icon.Icon = _original;
+        _rendered = null;
         _icon.Text = text.Length > 63 ? text[..63] : text;
     }
 
@@ -133,6 +175,8 @@ public sealed class TrayService : IDisposable
     {
         _icon.Visible = false;
         _icon.Dispose();
+        _dynamic?.Dispose();
+        _original.Dispose();
         _iconStream.Dispose();
         _menu.Dispose();
     }

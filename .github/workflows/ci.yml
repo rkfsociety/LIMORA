@@ -57,7 +57,7 @@ jobs:
             --exclude-drafts --exclude-pre-releases --json tagName --jq '.[0].tagName // ""')"
 
           if [[ "$tag" == "$latest_tag" ]]; then
-            echo "Version $version already matches the latest release; skipping build and release."
+            echo "Version $version already matches the latest release; skipping release."
             echo "release_needed=false" >> "$GITHUB_OUTPUT"
           else
             echo "Version $version differs from latest release ${latest_tag:-<none>}; build and release are required."
@@ -68,8 +68,6 @@ jobs:
           fi
 
   build:
-    if: github.event_name != 'push' || needs.release_check.outputs.release_needed == 'true'
-    needs: release_check
     runs-on: windows-latest
 
     steps:

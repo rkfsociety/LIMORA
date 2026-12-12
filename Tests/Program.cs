@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Text.Json;
 using LIMORA.Infrastructure;
 using LIMORA.Models;
+using LIMORA.Services;
 using LIMORA.Services.Codex;
 using LIMORA.Services.Settings;
 using LIMORA.Services.Windows;
@@ -21,6 +22,11 @@ var tests = new (string Name, Action Run)[]
     ("missing Codex CLI reports unavailable limits", MissingCodexCliReportsUnavailable),
     ("round-trips settings", RoundTripsSettings),
     ("applies overlay font size settings", AppliesOverlayFontSizeSettings),
+    ("renders per-limit colors, details and stale recovery", IndicatorStates),
+    ("restores custom ordering and monitor profiles", CustomSettings),
+    ("predicts only from consistent recent observations", Forecasts),
+    ("persists observations and sends alerts once", HistoryAndAlerts),
+    ("adjusts polling for inactivity and reset", RefreshCadence),
     ("positions relative to the Codex window", PositionsRelativeToWindow),
     ("positions above the detected composer", PositionsByComposer),
     ("clamps the overlay inside narrow windows", ClampsNarrowWindow)
@@ -178,6 +184,118 @@ static void ClampsNarrowWindow()
         new Rectangle(100, 100, 220, 40));
     True(result.X >= 104 && result.X + 240 <= 356, "Overlay should remain in the narrow window's clamped horizontal range.");
     True(result.Y >= 54 && result.Y + 40 <= 196, "Overlay should remain in the narrow window's clamped vertical range.");
+}
+
+static LimitSnapshot Sample(DateTimeOffset now, int remaining, DateTimeOffset reset) =>
+    new([new("5h", remaining, reset, 300), new("Week", 80, reset.AddDays(4), 10080)],
+        null, null, null, null, null, now);
+
+static void IndicatorStates()
+{
+    var now = DateTimeOffset.UtcNow;
+    var settings = new AppSettings { DisplayMode = DisplayMode.Adaptive, ResetFormat = ResetFormat.Countdown };
+    var vm = new OverlayViewModel(settings);
+    vm.SetCodexOnline(true);
+    var snapshot = Sample(now, 15, now.AddMinutes(15));
+    vm.SetSnapshot(snapshot);
+    Equal("15% · 15m", vm.Items[0].Text);
+    Equal("80%", vm.Items[1].Text);
+    True(vm.Items[0].Color.ToString() != vm.Items[1].Color.ToString(), "Independent colors");
+    vm.Expand(true);
+    True(vm.Text.Contains("Week") && vm.Text.Contains('('), "Temporary details");
+    vm.Expand(false);
+    settings.DisplayMode = DisplayMode.Rings;
+    vm.UpdateSettings(settings);
+    True(vm.Items.All(item => item.Ring), "Rings");
+    vm.SetSnapshot(null);
+    True(vm.Stale && vm.Text.Contains("15%") && vm.Text.Contains(now.ToLocalTime().ToString("HH:mm")), "Stale timestamp");
+    vm.SetSnapshot(snapshot);
+    True(!vm.Stale && vm.Items.Count == 2, "Stale state cleared");
+    vm.Clear();
+    Equal("Limits unavailable", vm.Text);
+}
+
+static void CustomSettings()
+{
+    var snapshot = RateLimitParser.Parse("""
+        {"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":7,"windowDurationMins":300}},
+         "other":{"primary":{"usedPercent":60,"windowDurationMins":300}}}}
+        """)!;
+    Equal(2, snapshot.Available.Count);
+    var key = OverlayPositionCalculator.ProfileKey("A", new Size(900, 600), 120);
+    True(key != OverlayPositionCalculator.ProfileKey("B", new Size(900, 600), 120), "Monitor isolation");
+    True(key != OverlayPositionCalculator.ProfileKey("A", new Size(900, 601), 120), "Size isolation");
+    var settings = new AppSettings
+    {
+        LimitOrder = snapshot.Available.Reverse().Select(w => w.Key).ToList(),
+        Profiles = { [key] = new(OverlayAnchor.BottomLeft, 50, -10) },
+        BackgroundColor = "bad", Radius = 500, ResetFormat = ResetFormat.Both
+    };
+    var saved = SettingsSerialization.Deserialize(SettingsSerialization.Serialize(settings));
+    Equal(40, saved.SelectWindows(snapshot)[0].RemainingPercent);
+    Equal(settings.Profiles[key], saved.Profiles[key]);
+    Equal(32, saved.Radius);
+    Equal("#1B1B1E", saved.BackgroundColor);
+    Equal(ResetFormat.Both, saved.ResetFormat);
+    saved.LimitOrder = ["missing"];
+    Equal(93, saved.SelectWindows(snapshot).Single().RemainingPercent);
+    True(!new AppSettings().AutoUpdate, "Auto-install requires opt-in");
+}
+
+static void Forecasts()
+{
+    var now = DateTimeOffset.UtcNow;
+    var reset = now.AddHours(1);
+    Observation At(int minute, int value) => new(now.AddMinutes(minute), "5h", "5h", value, reset);
+    var points = new[] { At(-10, 30), At(-5, 25), At(0, 20) };
+    var estimate = UsageHistory.Estimate(points, now)!;
+    Equal(60d, estimate.PointsPerHour);
+    Equal(TimeSpan.FromMinutes(20), estimate.TimeLeft);
+    True(estimate.AtRisk, "Before reset");
+    True(UsageHistory.Estimate(points.Select(o => o with { Reset = now.AddMinutes(15) }), now) is { AtRisk: false }, "After reset");
+    True(UsageHistory.Estimate([At(-10, 30), At(-5, 30), At(0, 20)], now) is null, "One drop");
+    True(UsageHistory.Estimate([At(-10, 30), At(-5, 25), At(0, 20) with { Reset = reset.AddDays(1) }], now) is null, "New cycle");
+    True(UsageHistory.Estimate([At(-30, 30), At(-5, 25), At(0, 20)], now) is null, "Observation gap");
+    True(UsageHistory.Estimate(points, now.AddMinutes(11)) is null, "Stale data");
+}
+
+static void HistoryAndAlerts()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-tests-");
+    try
+    {
+        var history = new UsageHistory(dir.FullName, new LocalLogger());
+        var now = DateTimeOffset.UtcNow;
+        var reset = now.AddHours(1);
+        var settings = new AppSettings();
+        var count = 0;
+        List<string> Record(int value) => history.Record(Sample(now.AddMinutes(count++), value, reset), settings);
+        Equal(0, Record(25).Count);
+        foreach (var threshold in new[] { 20, 10, 5, 0 })
+        {
+            Equal(1, Record(threshold).Count);
+            Equal(0, Record(threshold).Count);
+        }
+        True(Record(100).Single().Contains("restored"), "Recovery notification");
+        settings.Notifications = false;
+        Equal(0, Record(5).Count);
+        var loaded = new UsageHistory(dir.FullName, new LocalLogger()).Read(now);
+        Equal(7, loaded.Count(o => o.Key == "5h"));
+        Equal(5, loaded.Last(o => o.Key == "5h").Remaining);
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void RefreshCadence()
+{
+    var settings = new AppSettings();
+    var now = DateTimeOffset.UtcNow;
+    var snapshot = Sample(now, 50, now.AddHours(1));
+    Equal(90d, UsageHistory.NextRefresh(settings, snapshot, snapshot).TotalSeconds);
+    Equal(45d, UsageHistory.NextRefresh(settings, Sample(now, 49, now.AddHours(1)), snapshot).TotalSeconds);
+    Equal(6d, UsageHistory.NextRefresh(settings, Sample(now, 49, now.AddSeconds(5)), snapshot).TotalSeconds);
+    settings.AdaptiveRefresh = false;
+    Equal(45d, UsageHistory.NextRefresh(settings, snapshot, snapshot).TotalSeconds);
 }
 
 static void Equal<T>(T expected, T actual)

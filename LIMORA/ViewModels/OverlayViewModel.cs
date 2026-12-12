@@ -7,6 +7,8 @@ using Color = System.Windows.Media.Color;
 
 namespace LIMORA.ViewModels;
 
+public sealed record Indicator(string Text, Brush Color, double Gap, bool Ring, DoubleCollection Dash, bool Bar = false, double BarWidth = 0);
+
 public sealed class OverlayViewModel : INotifyPropertyChanged
 {
     private AppSettings _settings;
@@ -14,7 +16,18 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     private bool _codexOnline;
     private bool _calibrating;
     private string _text = "Codex offline";
-    private Brush _foreground = new SolidColorBrush(Color.FromRgb(169, 169, 176));
+    public LimitSnapshot? Snapshot => _snapshot;
+    public bool Stale { get; private set; }
+    public bool Expanded { get; private set; }
+    public IReadOnlySet<string> Risks { get; set; } = new HashSet<string>();
+    public List<Indicator> Items { get; private set; } = [];
+    public System.Windows.CornerRadius Radius => new(_settings.Radius);
+    public Brush Background => new SolidColorBrush(Parse(_settings.BackgroundColor)) { Opacity = _settings.BackgroundOpacity / 100d };
+    private static Color Parse(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+    public static string ColorFor(AppSettings settings, int percent) =>
+        percent <= settings.CriticalThreshold ? settings.CriticalColor :
+        percent <= settings.WarningThreshold ? settings.WarningColor : settings.NormalColor;
+
     private string _tooltip = "Waiting for Codex Desktop.";
 
     public OverlayViewModel(AppSettings settings) => _settings = settings;
@@ -22,21 +35,34 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Text { get => _text; private set => Set(ref _text, value); }
     public double OverlayFontSize => _settings.OverlayFontSize;
-    public Brush Foreground { get => _foreground; private set => Set(ref _foreground, value); }
     public string Tooltip { get => _tooltip; private set => Set(ref _tooltip, value); }
     public bool IsCalibrating { get => _calibrating; set { if (Set(ref _calibrating, value)) OnPropertyChanged(nameof(CalibrationAccent)); } }
     public Brush CalibrationAccent => IsCalibrating ? new SolidColorBrush(Color.FromRgb(169, 124, 242)) : new SolidColorBrush(Color.FromArgb(102, 126, 126, 136));
 
     public void SetCodexOnline(bool online)
     {
+        if (_codexOnline == online) return;
         _codexOnline = online;
-        if (_snapshot is null) Text = online ? "Limits unavailable" : "Codex offline";
+        if (_snapshot is null) Rebuild();
         if (!online) Tooltip = "Codex Desktop is not available.";
     }
 
     public void SetSnapshot(LimitSnapshot? snapshot)
     {
-        _snapshot = snapshot;
+        Stale = snapshot is null && _snapshot is not null;
+        if (snapshot is not null) _snapshot = snapshot;
+        Rebuild();
+    }
+
+    public void Clear()
+    {
+        _snapshot = null;
+        SetSnapshot(null);
+    }
+
+    public void Expand(bool enabled)
+    {
+        Expanded = enabled;
         Rebuild();
     }
 
@@ -44,6 +70,8 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     {
         _settings = settings;
         OnPropertyChanged(nameof(OverlayFontSize));
+        OnPropertyChanged(nameof(Background));
+        OnPropertyChanged(nameof(Radius));
         Rebuild();
     }
     public void RefreshCountdowns() => Rebuild();
@@ -53,30 +81,45 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         if (_snapshot is null || _snapshot.Windows.Count == 0)
         {
             Text = _codexOnline ? "Limits unavailable" : "Codex offline";
-            Foreground = new SolidColorBrush(Color.FromRgb(169, 169, 176));
+            Items = [new(Text, Brushes.Silver, 0, false, [])];
+            OnPropertyChanged(nameof(Items));
             Tooltip = _codexOnline ? "Codex is online, but rate-limit data is unavailable." : "Waiting for Codex Desktop.";
             return;
         }
 
-        var windows = _snapshot.Windows;
-        Text = _settings.DisplayMode switch
+        var windows = _settings.SelectWindows(_snapshot);
+        var mode = Expanded ? DisplayMode.Detailed : _settings.DisplayMode;
+        Items = [];
+        foreach (var w in windows)
         {
-            DisplayMode.Bars => string.Join("   ", windows.Select(window => $"{MakeBar(window.RemainingPercent)} {window.RemainingPercent}%")),
-            DisplayMode.Detailed when _settings.ShowResetTime => string.Join("    ", windows.Select(window =>
-                $"{window.RemainingPercent}%" + (window.ResetsAt is { } reset ? $" · {FormatResetTime(reset, window.DurationMinutes)}" : string.Empty))),
-            _ => string.Join("  ·  ", windows.Select(window => $"{window.RemainingPercent}%"))
-        };
-
-        var lowest = windows.Min(window => window.RemainingPercent);
-        var color = lowest <= _settings.CriticalThreshold
-            ? Color.FromRgb(242, 139, 130)
-            : lowest <= _settings.WarningThreshold
-                ? Color.FromRgb(230, 181, 102)
-                : Color.FromRgb(184, 216, 189);
-        Foreground = new SolidColorBrush(color);
+            var value = $"{w.RemainingPercent}%";
+            var risk = !Stale && Risks.Contains(w.Key);
+            var detailed = mode == DisplayMode.Detailed ||
+                mode == DisplayMode.Adaptive && (w.RemainingPercent <= _settings.WarningThreshold || risk);
+            if (detailed && (Expanded || _settings.ShowResetTime) && w.ResetsAt is { } reset)
+            {
+                var absolute = FormatResetTime(reset, w.DurationMinutes);
+                var time = (Expanded ? ResetFormat.Both : _settings.ResetFormat) switch
+                {
+                    ResetFormat.Countdown => FormatRemaining(reset),
+                    ResetFormat.Both => $"{absolute} ({FormatRemaining(reset)})",
+                    _ => absolute
+                };
+                value += $" · {time}";
+            }
+            if (Expanded || _settings.LimitOrder.Count > 0) value = $"{w.Name}  {value}";
+            if (risk) value += " ⚡";
+            var color = Stale ? Brushes.Silver : new SolidColorBrush(Parse(ColorFor(_settings, w.RemainingPercent)));
+            // A 20 DIP ellipse with a 2.5 DIP stroke has a centreline length of 7π stroke widths.
+            Items.Add(new(value, color, Items.Count == 0 ? 0 : _settings.Spacing, mode == DisplayMode.Rings,
+                [7 * Math.PI * w.RemainingPercent / 100, 24], mode == DisplayMode.Bars, w.RemainingPercent * .68));
+        }
+        if (Stale) Items.Add(new($"stale · {_snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}", Brushes.Silver, 12, false, []));
+        Text = string.Join("  ·  ", Items.Select(i => i.Text));
+        OnPropertyChanged(nameof(Items));
         var plan = string.IsNullOrWhiteSpace(_snapshot.PlanType) ? "" : $"Plan: {_snapshot.PlanType}. ";
         Tooltip = plan + string.Join("; ", windows.Select(window =>
-            $"{window.Label}: {window.RemainingPercent}% remaining" + (window.ResetsAt is { } reset ? $", resets at {FormatResetTime(reset, window.DurationMinutes)}" : "")));
+            $"{window.Name}: {window.RemainingPercent}% remaining" + (window.ResetsAt is { } reset ? $", resets at {FormatResetTime(reset, window.DurationMinutes)}" : "")));
         if (_snapshot.ResetCreditsAvailable is int credits)
             Tooltip += $". Reset credits: {credits}.";
         if (_snapshot.OrdinaryUsageAllowed is false)
@@ -85,13 +128,6 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
             Tooltip += " The service reports that a spend control has been reached.";
         if (_snapshot.RateLimitReachedType is { } reached)
             Tooltip += $" Rate-limit state: {reached}.";
-    }
-
-    private static string MakeBar(int remaining)
-    {
-        const int width = 10;
-        var filled = (int)Math.Round(remaining / 100d * width, MidpointRounding.AwayFromZero);
-        return new string('█', filled) + new string('░', width - filled);
     }
 
     public static string FormatRemaining(DateTimeOffset resetAt, DateTimeOffset? now = null)

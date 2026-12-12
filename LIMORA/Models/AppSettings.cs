@@ -1,6 +1,8 @@
 namespace LIMORA.Models;
 
-public enum DisplayMode { Compact, Bars, Detailed }
+public enum DisplayMode { Compact, Bars, Detailed, Adaptive, Rings }
+public enum ResetFormat { Absolute, Countdown, Both }
+public sealed record PositionProfile(OverlayAnchor Anchor, double X, double Y);
 public enum OverlayAnchor { BottomCenter, BottomRight, BottomLeft }
 
 public sealed class AppSettings
@@ -18,8 +20,44 @@ public sealed class AppSettings
     public int WarningThreshold { get; set; } = 50;
     public int CriticalThreshold { get; set; } = 20;
 
+    public ResetFormat ResetFormat { get; set; }
+    public bool Notifications { get; set; } = true;
+    public bool AutoUpdate { get; set; }
+    public bool DetailShortcut { get; set; } = true;
+    public bool AdaptiveRefresh { get; set; } = true;
+    public string NormalColor { get; set; } = "#B8D8BD";
+    public string WarningColor { get; set; } = "#E6B566";
+    public string CriticalColor { get; set; } = "#F28B82";
+    public string BackgroundColor { get; set; } = "#1B1B1E";
+    public int BackgroundOpacity { get; set; } = 93;
+    public int Radius { get; set; } = 10;
+    public int Spacing { get; set; } = 16;
+    public List<string> LimitOrder { get; set; } = [];
+    public Dictionary<string, PositionProfile> Profiles { get; set; } = [];
+
+    public static bool ValidColor(string? value) =>
+        value is { Length: 7 } && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit);
+
+    public IReadOnlyList<LimitWindow> SelectWindows(LimitSnapshot snapshot)
+    {
+        var selected = LimitOrder.Select(key => snapshot.Available.FirstOrDefault(w => w.Key == key))
+            .OfType<LimitWindow>().ToArray();
+        return selected.Length == 0 ? snapshot.Windows : selected;
+    }
+
     public void Normalize()
     {
+        if (!Enum.IsDefined(ResetFormat)) ResetFormat = ResetFormat.Absolute;
+        if (!ValidColor(NormalColor)) NormalColor = "#B8D8BD";
+        if (!ValidColor(WarningColor)) WarningColor = "#E6B566";
+        if (!ValidColor(CriticalColor)) CriticalColor = "#F28B82";
+        if (!ValidColor(BackgroundColor)) BackgroundColor = "#1B1B1E";
+        BackgroundOpacity = Math.Clamp(BackgroundOpacity, 0, 100);
+        Radius = Math.Clamp(Radius, 0, 32);
+        Spacing = Math.Clamp(Spacing, 0, 48);
+        LimitOrder = (LimitOrder ?? []).Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().ToList();
+        Profiles = (Profiles ?? []).Where(p => p.Value is { X: >= -4000 and <= 4000, Y: >= -4000 and <= 4000 }
+            && Enum.IsDefined(p.Value.Anchor)).ToDictionary();
         if (!Enum.IsDefined(DisplayMode)) DisplayMode = DisplayMode.Compact;
         if (!Enum.IsDefined(Anchor)) Anchor = OverlayAnchor.BottomCenter;
         OverlayFontSize = double.IsFinite(OverlayFontSize) ? Math.Clamp(OverlayFontSize, 12, 24) : 16;

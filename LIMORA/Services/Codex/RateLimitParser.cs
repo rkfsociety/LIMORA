@@ -27,7 +27,7 @@ public static class RateLimitParser
         }
 
         if (TryGet(response, "rateLimits", out var legacy) && legacy.ValueKind == JsonValueKind.Object)
-            candidates.Insert(0, ("default", legacy));
+            candidates.Insert(0, (GetString(legacy, "limitId") ?? "codex", legacy));
 
         if (candidates.Count == 0)
             return null;
@@ -89,7 +89,10 @@ public static class RateLimitParser
             spendControl,
             reachedType,
             resetCredits,
-            now ?? DateTimeOffset.UtcNow);
+            now ?? DateTimeOffset.UtcNow)
+        {
+            Available = selected.Concat(windows.Select(w => w.Window)).DistinctBy(w => w.Key).ToArray()
+        };
     }
 
     public static string FormatDurationLabel(long minutes)
@@ -117,7 +120,11 @@ public static class RateLimitParser
         }
 
         var label = minutes is not null ? FormatDurationLabel(minutes.Value) : (isPrimary ? "5h" : "Week");
-        var parsed = new LimitWindow(label, GetRemainingPercent(used.Value), reset, minutes);
+        var parsed = new LimitWindow(label, GetRemainingPercent(used.Value), reset, minutes)
+        {
+            Key = $"{id}/{name}/{minutes}",
+            Name = id == "codex" ? label : $"{id} · {label}"
+        };
         windows.Add((id, parsed));
         if (isPrimary && fallbackPrimary is null) fallbackPrimary = parsed;
         if (!isPrimary && fallbackSecondary is null) fallbackSecondary = parsed;

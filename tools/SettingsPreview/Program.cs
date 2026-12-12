@@ -1,15 +1,16 @@
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Interop;
 using LIMORA.Models;
 using LIMORA.Views;
+using LIMORA.Infrastructure;
+using LIMORA.Services;
+using System.Windows.Threading;
+using LIMORA.ViewModels;
+using System.Windows.Media.Imaging;
+using Controls = System.Windows.Controls;
+using Media = System.Windows.Media;
 
 internal static class Program
 {
-    private const uint PwRenderFullContent = 0x00000002;
-
     [STAThread]
     private static int Main(string[] args)
     {
@@ -18,6 +19,7 @@ internal static class Program
             : System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LIMORA-settings-preview.png"));
 
         var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         var window = new SettingsWindow(new AppSettings())
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -34,30 +36,29 @@ internal static class Program
             window.UpdateLayout();
             app.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
 
-            var handle = new WindowInteropHelper(window).Handle;
-            if (!GetWindowRect(handle, out var bounds))
-                throw new InvalidOperationException("Could not read the preview window bounds.");
-
-            var width = bounds.Right - bounds.Left;
-            var height = bounds.Bottom - bounds.Top;
-            using var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-            using (var graphics = Graphics.FromImage(bitmap))
-            {
-                var deviceContext = graphics.GetHdc();
-                try
-                {
-                    if (!PrintWindow(handle, deviceContext, PwRenderFullContent))
-                        throw new InvalidOperationException("Windows could not render the off-screen settings view.");
-                }
-                finally
-                {
-                    graphics.ReleaseHdc(deviceContext);
-                }
-            }
-
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(outputPath)!);
-            bitmap.Save(outputPath, ImageFormat.Png);
+            Save(window, outputPath);
             Console.WriteLine(outputPath);
+            if (args.Contains("--gallery"))
+            {
+                var directory = System.IO.Path.GetDirectoryName(outputPath)!;
+                var display = (Controls.ComboBox)window.FindName("DisplayModeBox");
+                display.SelectedItem = DisplayMode.Rings;
+                ((Controls.Button)window.FindName("StyleButton")).RaiseEvent(new RoutedEventArgs(Controls.Button.ClickEvent));
+                ((Controls.CheckBox)window.FindName("DefaultLimitsBox")).IsChecked = false;
+                window.UpdateLayout();
+                Save(window, System.IO.Path.Combine(directory, "appearance.png"));
+                var rows = (Controls.StackPanel)window.FindName("LimitRows");
+                var row = (Controls.DockPanel)rows.Children[0];
+                ((Controls.Button)row.Children[0]).RaiseEvent(new RoutedEventArgs(Controls.Button.ClickEvent));
+                var preview = (IndicatorPanel)window.FindName("Preview");
+                if (((OverlayViewModel)preview.DataContext).Items[0].Text != "Week  18%")
+                    throw new InvalidOperationException("Moving a limit did not update the preview.");
+                RenderModes(System.IO.Path.Combine(directory, "modes.png"));
+                RenderHistory(System.IO.Path.Combine(directory, "history.png"));
+                VerifySave();
+                VerifyOverlay();
+            }
             return 0;
         }
         finally
@@ -67,20 +68,126 @@ internal static class Program
         }
     }
 
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PrintWindow(nint hwnd, nint hdcBlt, uint flags);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(nint hwnd, out WindowRect rect);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowRect
+    private static void VerifyOverlay()
     {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
+        var vm = new OverlayViewModel(new AppSettings());
+        vm.SetCodexOnline(true);
+        var now = DateTimeOffset.Now;
+        vm.SetSnapshot(new LimitSnapshot([new("5h", 50, now.AddHours(1), 300)], null, null, null, null, null, now));
+        var window = new OverlayWindow(vm) { Left = -32000, Top = -32000 };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var compact = window.ActualWidth;
+            vm.Expand(true);
+            window.UpdateLayout();
+            if (compact < 30 || window.ActualWidth <= compact)
+                throw new InvalidOperationException("Overlay did not resize for details.");
+            if (window.SetShortcut(true))
+            {
+                if (!window.SetShortcut(false)) throw new InvalidOperationException("Shortcut was not released.");
+                Console.WriteLine("PASS shortcut registration and release");
+            }
+            else Console.WriteLine("Shortcut already in use or unavailable");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void VerifySave()
+    {
+        var original = new AppSettings();
+        var dialog = new SettingsWindow(original) { Left = -32000, Top = -32000, WindowStartupLocation = WindowStartupLocation.Manual,
+            ShowActivated = false, ShowInTaskbar = false };
+        AppSettings? saved = null;
+        dialog.SettingsSaved += value => saved = value;
+        dialog.Loaded += (_, _) =>
+        {
+            ((Controls.ComboBox)dialog.FindName("DisplayModeBox")).SelectedItem = DisplayMode.Adaptive;
+            ((Controls.TextBox)dialog.FindName("WarningBox")).Text = "#FAB123";
+            ((Controls.Button)dialog.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Controls.Button.ClickEvent));
+            if (dialog.IsVisible) dialog.Close();
+        };
+        dialog.ShowDialog();
+        if (saved is not { DisplayMode: DisplayMode.Adaptive, WarningColor: "#FAB123" } || original.DisplayMode != DisplayMode.Compact)
+            throw new InvalidOperationException("Settings dialog failed to save a separate copy.");
+    }
+
+    private static void RenderHistory(string path)
+    {
+        var directory = System.IO.Directory.CreateTempSubdirectory("limora-preview-");
+        var history = new UsageHistory(directory.FullName, new LocalLogger());
+        var window = new HistoryWindow(history) { Left = -32000, Top = -32000, WindowStartupLocation = WindowStartupLocation.Manual,
+            ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            var now = DateTimeOffset.Now;
+            var settings = new AppSettings { Notifications = false };
+            for (var i = 0; i <= 288; i++)
+            {
+                var remaining = 100 - i / 5 - Math.Max(i - 265, 0);
+                history.Record(new LimitSnapshot([new("Week", remaining, now.AddDays(2), 10080)],
+                    null, null, null, null, null, now.AddMinutes((i - 288) * 5)), settings);
+            }
+            window.Show();
+            var range = (Controls.ComboBox)window.FindName("Range");
+            foreach (var index in new[] { 2, 1, 0 })
+            {
+                range.SelectedIndex = index;
+                var load = window.ReloadAsync();
+                var frame = new DispatcherFrame();
+                load.GetAwaiter().OnCompleted(() => frame.Continue = false);
+                Dispatcher.PushFrame(frame);
+                load.GetAwaiter().GetResult();
+                window.UpdateLayout();
+                if (((Controls.Canvas)window.FindName("Chart")).Children.Count == 0)
+                    throw new InvalidOperationException("Missing usage graph.");
+            }
+            Save(window, path);
+        }
+        finally
+        {
+            window.Close();
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static void Save(FrameworkElement visual, string path)
+    {
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(visual.ActualWidth), (int)Math.Ceiling(visual.ActualHeight),
+            96, 96, Media.PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = System.IO.File.Create(path);
+        encoder.Save(stream);
+    }
+
+    private static void RenderModes(string path)
+    {
+        var list = new Controls.StackPanel();
+        var panel = new Controls.Border
+        {
+            Background = new Media.SolidColorBrush(Media.Color.FromRgb(38, 40, 46)),
+            Padding = new Thickness(26, 16, 26, 16),
+            Child = list
+        };
+        var now = DateTimeOffset.Now;
+        foreach (var mode in Enum.GetValues<DisplayMode>())
+        {
+            var vm = new OverlayViewModel(new AppSettings { DisplayMode = mode });
+            vm.SetSnapshot(new LimitSnapshot([
+                new("5h", 82, now.AddHours(2), 300), new("Week", 18, now.AddDays(3), 10080)
+            ], null, null, null, null, null, now));
+            var row = new Controls.StackPanel { Orientation = Controls.Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 5) };
+            row.Children.Add(new Controls.TextBlock { Text = mode.ToString(), Width = 112, FontSize = 16,
+                Foreground = Media.Brushes.WhiteSmoke, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new IndicatorPanel { DataContext = vm });
+            list.Children.Add(row);
+        }
+        panel.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        panel.Arrange(new Rect(panel.DesiredSize));
+        panel.UpdateLayout();
+        Save(panel, path);
     }
 }

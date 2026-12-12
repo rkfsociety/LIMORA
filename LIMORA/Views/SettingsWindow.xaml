@@ -1,18 +1,21 @@
 <Window x:Class="LIMORA.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="LIMORA settings" Icon="/LIMORA;component/Assets/limora.ico" Width="980" Height="680"
-        MinWidth="860" MinHeight="660" ResizeMode="CanResize"
+        xmlns:local="clr-namespace:LIMORA.Views"
+        Title="LIMORA settings" Icon="/LIMORA;component/Assets/limora.ico" Width="980" Height="750"
+        MinWidth="860" MinHeight="480" ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
         Background="#FF18191D" Foreground="#FFF1F2F4"
         FontFamily="Segoe UI" FontSize="13"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <ResourceDictionary Source="/LIMORA;component/Views/LimitControls.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
     <SolidColorBrush x:Key="CardBrush" Color="#FF202228"/>
     <SolidColorBrush x:Key="CardBorderBrush" Color="#FF343740"/>
     <SolidColorBrush x:Key="MutedTextBrush" Color="#FFADB1BB"/>
-    <SolidColorBrush x:Key="FieldBrush" Color="#FF292C33"/>
-    <SolidColorBrush x:Key="FieldBorderBrush" Color="#FF454953"/>
 
     <Style TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center"/>
@@ -28,107 +31,6 @@
       <Setter Property="MinHeight" Value="38"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="CaretBrush" Value="#FFF5F6F8"/>
-    </Style>
-
-    <Style TargetType="ComboBox">
-      <Setter Property="Background" Value="{StaticResource FieldBrush}"/>
-      <Setter Property="Foreground" Value="#FFF5F6F8"/>
-      <Setter Property="BorderBrush" Value="{StaticResource FieldBorderBrush}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="9,6"/>
-      <Setter Property="MinHeight" Value="38"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ComboBox">
-            <Grid SnapsToDevicePixels="True">
-              <Border x:Name="ComboBoxBorder" Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4"/>
-              <Grid Margin="1">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="34"/>
-                </Grid.ColumnDefinitions>
-                <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
-                                  Content="{TemplateBinding SelectionBoxItem}"
-                                  ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                  ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
-                                  Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
-                                  HorizontalAlignment="Left" TextBlock.Foreground="{TemplateBinding Foreground}"/>
-                <ToggleButton Grid.Column="1" Focusable="False"
-                              IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-                  <ToggleButton.Template>
-                    <ControlTemplate TargetType="ToggleButton">
-                      <Border Background="Transparent" CornerRadius="0,4,4,0">
-                        <Path Data="M 0 0 L 4 4 L 8 0 Z" Fill="#FFD5D8DE"
-                              Width="8" Height="4" Stretch="Fill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
-                    </ControlTemplate>
-                  </ToggleButton.Template>
-                </ToggleButton>
-              </Grid>
-              <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False"
-                     IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" PopupAnimation="Fade">
-                <Border x:Name="DropDownBorder" Background="#FF24262C" BorderBrush="#FF50545F"
-                        BorderThickness="1" CornerRadius="4" MaxHeight="240" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
-                  <ScrollViewer Margin="3" SnapsToDevicePixels="True">
-                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
-                  </ScrollViewer>
-                </Border>
-              </Popup>
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="ComboBoxBorder" Property="BorderBrush" Value="#FF69707D"/>
-              </Trigger>
-              <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                <Setter TargetName="ComboBoxBorder" Property="BorderBrush" Value="#FF7BA8EB"/>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="ComboBoxBorder" Property="Background" Value="#FF24262B"/>
-                <Setter TargetName="ComboBoxBorder" Property="BorderBrush" Value="#FF3A3D45"/>
-                <Setter Property="Foreground" Value="#FFB9BDC6"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="ItemContainerStyle">
-        <Setter.Value>
-          <Style TargetType="ComboBoxItem">
-            <Setter Property="Background" Value="#FF24262C"/>
-            <Setter Property="Foreground" Value="#FFF1F2F4"/>
-            <Setter Property="Padding" Value="9,7"/>
-            <Setter Property="Template">
-              <Setter.Value>
-                <ControlTemplate TargetType="ComboBoxItem">
-                  <Border x:Name="ItemBorder" Background="{TemplateBinding Background}"
-                          Padding="{TemplateBinding Padding}" CornerRadius="2" SnapsToDevicePixels="True">
-                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-                  </Border>
-                  <ControlTemplate.Triggers>
-                    <Trigger Property="IsHighlighted" Value="True">
-                      <Setter TargetName="ItemBorder" Property="Background" Value="#FF34445B"/>
-                    </Trigger>
-                    <Trigger Property="IsSelected" Value="True">
-                      <Setter TargetName="ItemBorder" Property="Background" Value="#FF294A73"/>
-                    </Trigger>
-                    <Trigger Property="IsEnabled" Value="False">
-                      <Setter Property="Foreground" Value="#FFB9BDC6"/>
-                    </Trigger>
-                  </ControlTemplate.Triggers>
-                </ControlTemplate>
-              </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Foreground" Value="#FFB9BDC6"/>
-              </Trigger>
-            </Style.Triggers>
-          </Style>
-        </Setter.Value>
-      </Setter>
     </Style>
 
     <Style TargetType="CheckBox">
@@ -201,6 +103,7 @@
       <Setter Property="Margin" Value="0,0,16,0"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
+    </ResourceDictionary>
   </Window.Resources>
 
   <Grid Margin="26,20,26,18">
@@ -212,14 +115,23 @@
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <StackPanel>
-      <TextBlock Text="LIMORA" FontSize="23" FontWeight="SemiBold" Foreground="#FFF7F8FA"/>
-      <TextBlock Text="Local display and startup preferences" Foreground="{StaticResource MutedTextBrush}" Margin="0,4,0,0"/>
-    </StackPanel>
-
-    <Border Grid.Row="1" Height="1" Background="#FF353840" Margin="0,16,0,14"/>
-
-    <Grid Grid.Row="2">
+    <DockPanel>
+      <TextBlock Text="LIMORA" FontSize="23" FontWeight="SemiBold"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="GeneralButton" Content="General" Click="OnGeneral" Margin="0,0,8,0"/>
+        <Button x:Name="StyleButton" Content="Appearance &amp; limits" Click="OnStyle"/>
+      </StackPanel>
+    </DockPanel>
+    <Border Grid.Row="1" Background="#101115" CornerRadius="8" Margin="0,12" Padding="12,4">
+      <DockPanel>
+        <TextBlock Text="Preview" Foreground="{StaticResource MutedTextBrush}"/>
+        <Viewbox Height="54" StretchDirection="DownOnly">
+          <local:IndicatorPanel x:Name="Preview"/>
+        </Viewbox>
+      </DockPanel>
+    </Border>
+    <ScrollViewer x:Name="GeneralPage" Grid.Row="2" VerticalScrollBarVisibility="Auto">
+    <Grid>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="1.12*"/>
         <ColumnDefinition Width="*"/>
@@ -246,7 +158,7 @@
               </Grid>
             </Grid>
             <CheckBox x:Name="ShowOverlayBox" Content="Show overlay beside Codex" Margin="0,12,0,0"/>
-            <CheckBox x:Name="ShowResetTimeBox" Content="Show reset time in Detailed mode"/>
+            <CheckBox x:Name="ShowResetTimeBox" Content="Show reset time in Detailed and Adaptive"/>
           </StackPanel>
         </Border>
 
@@ -270,7 +182,7 @@
               <TextBlock Text="Offset Y (DIP)" Style="{StaticResource FieldLabelStyle}"/>
               <TextBox x:Name="OffsetYBox" Grid.Column="1"/>
             </Grid>
-            <TextBlock Text="Use the tray's Calibrate position command to drag the overlay."
+            <TextBlock Text="Calibrate from the tray. Manual positions are saved per monitor and window size."
                        Foreground="{StaticResource MutedTextBrush}" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
@@ -302,17 +214,66 @@
         <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
                 BorderThickness="1" CornerRadius="8" Padding="18" Margin="0">
           <StackPanel>
-            <TextBlock Text="Startup" Style="{StaticResource SectionTitleStyle}"/>
-            <CheckBox x:Name="StartWithWindowsBox" Content="Monitor for Codex when Windows starts (current user only)" Margin="0"/>
+            <TextBlock Text="Windows &amp; activity" Style="{StaticResource SectionTitleStyle}"/>
+            <CheckBox x:Name="StartWithWindowsBox" Content="Monitor for Codex when Windows starts"/>
+            <CheckBox x:Name="AdaptiveBox" Content="Adapt refresh to activity and resets"/>
+            <CheckBox x:Name="AlertsBox" Content="Notify on low limits, fast use and recovery"/>
+            <CheckBox x:Name="ShortcutBox" Content="Ctrl + Alt + L for details (8 seconds)"/>
+            <CheckBox x:Name="UpdatesBox" Content="Install stable updates and restart automatically"/>
           </StackPanel>
         </Border>
       </StackPanel>
     </Grid>
 
+    </ScrollViewer>
+    <ScrollViewer x:Name="Appearance" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,8,0">
+          <StackPanel>
+            <TextBlock Text="Appearance" Style="{StaticResource SectionTitleStyle}"/>
+            <DockPanel Margin="0,0,0,16">
+              <TextBlock Text="Reset format" Width="160"/>
+              <ComboBox x:Name="FormatBox"/>
+            </DockPanel>
+            <TextBlock Text="Colors   ·   #RRGGBB" Foreground="{StaticResource MutedTextBrush}"/>
+            <UniformGrid Columns="2" Margin="0,10,0,12">
+              <StackPanel Margin="0,0,6,10"><TextBlock Text="Normal"/><TextBox x:Name="NormalBox" MaxLength="7"/></StackPanel>
+              <StackPanel Margin="6,0,0,10"><TextBlock Text="Warning"/><TextBox x:Name="WarningBox" MaxLength="7"/></StackPanel>
+              <StackPanel Margin="0,0,6,0"><TextBlock Text="Critical"/><TextBox x:Name="CriticalBox" MaxLength="7"/></StackPanel>
+              <StackPanel Margin="6,0,0,0"><TextBlock Text="Background"/><TextBox x:Name="BackgroundBox" MaxLength="7"/></StackPanel>
+            </UniformGrid>
+            <DockPanel Margin="0,12,0,6"><TextBlock Text="Background opacity (%)" Width="160"/>
+              <TextBlock DockPanel.Dock="Right" Width="32" TextAlignment="Right" Text="{Binding Value, ElementName=OpacitySlider}"/>
+              <Slider x:Name="OpacitySlider" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1"/>
+            </DockPanel>
+            <DockPanel Margin="0,12,0,6"><TextBlock Text="Corner radius" Width="160"/>
+              <TextBlock DockPanel.Dock="Right" Width="32" TextAlignment="Right" Text="{Binding Value, ElementName=RadiusSlider}"/>
+              <Slider x:Name="RadiusSlider" Maximum="32" IsSnapToTickEnabled="True" TickFrequency="1"/>
+            </DockPanel>
+            <DockPanel Margin="0,12,0,6"><TextBlock Text="Spacing" Width="160"/>
+              <TextBlock DockPanel.Dock="Right" Width="32" TextAlignment="Right" Text="{Binding Value, ElementName=SpacingSlider}"/>
+              <Slider x:Name="SpacingSlider" Maximum="48" IsSnapToTickEnabled="True" TickFrequency="1"/>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="18" Margin="8,0,0,0">
+          <StackPanel>
+            <TextBlock Text="Visible limits" Style="{StaticResource SectionTitleStyle}"/>
+            <CheckBox x:Name="DefaultLimitsBox" Content="Automatically choose available limits"/>
+            <TextBlock Text="Turn off automatic selection to choose and reorder limits. Custom selections include names."
+                       TextWrapping="Wrap" Foreground="{StaticResource MutedTextBrush}" Margin="0,6,0,16"/>
+            <StackPanel x:Name="LimitRows"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </ScrollViewer>
     <TextBlock x:Name="StatusText" Grid.Row="3" Foreground="#FFFF8F86" Margin="0,10,0,8" TextWrapping="Wrap"/>
     <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
       <Button Content="Cancel" Width="96" Margin="0,0,10,0" Click="OnCancel"/>
-      <Button Content="Save" Width="96" IsDefault="True" Style="{StaticResource PrimaryButtonStyle}" Click="OnSave"/>
+      <Button x:Name="SaveButton" Content="Save" Width="96" IsDefault="True" Style="{StaticResource PrimaryButtonStyle}" Click="OnSave"/>
     </StackPanel>
   </Grid>
 </Window>

@@ -5,6 +5,9 @@ namespace LIMORA.Services.Windows;
 
 public static class OverlayPositionCalculator
 {
+    public static string ProfileKey(string monitor, Size size, uint dpi) =>
+        $"{monitor}/{size.Width}x{size.Height}@{dpi}";
+
     public static Point Calculate(Rectangle window, Size overlay, uint dpi, AppSettings settings, Rectangle? composer = null)
     {
         var scale = Math.Max(1, dpi) / 96d;

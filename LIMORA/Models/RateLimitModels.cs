@@ -1,6 +1,10 @@
 namespace LIMORA.Models;
 
-public sealed record LimitWindow(string Label, int RemainingPercent, DateTimeOffset? ResetsAt, long? DurationMinutes);
+public sealed record LimitWindow(string Label, int RemainingPercent, DateTimeOffset? ResetsAt, long? DurationMinutes)
+{
+    public string Key { get; init; } = Label;
+    public string Name { get; init; } = Label;
+}
 
 public sealed record LimitSnapshot(
     IReadOnlyList<LimitWindow> Windows,
@@ -9,6 +13,9 @@ public sealed record LimitSnapshot(
     bool? SpendControlReached,
     string? RateLimitReachedType,
     int? ResetCreditsAvailable,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    public IReadOnlyList<LimitWindow> Available { get; init; } = Windows;
+}
 
 public sealed record TargetWindowState(nint Handle, System.Drawing.Rectangle Bounds, bool IsMinimized, bool IsMaximized, uint Dpi);

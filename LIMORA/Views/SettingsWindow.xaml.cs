@@ -4,6 +4,9 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using LIMORA.Models;
+using LIMORA.ViewModels;
+using LIMORA.Services.Settings;
+using System.Windows.Controls;
 
 namespace LIMORA.Views;
 
@@ -16,10 +19,47 @@ public partial class SettingsWindow : Window
 
     private readonly AppSettings _settings;
 
-    public SettingsWindow(AppSettings settings)
+    private readonly OverlayViewModel _preview;
+    private readonly List<(string Key, CheckBox Box)> _choices = [];
+
+    public SettingsWindow(AppSettings settings, LimitSnapshot? snapshot = null)
     {
         InitializeComponent();
-        _settings = Copy(settings);
+        _settings = SettingsSerialization.Deserialize(SettingsSerialization.Serialize(settings));
+        _preview = new OverlayViewModel(_settings);
+        Preview.DataContext = _preview;
+        var now = DateTimeOffset.Now;
+        var sample = snapshot ?? new LimitSnapshot([
+            new("5h", 82, now.AddMinutes(95), 300) { Key = "codex/primary/300" },
+            new("Week", 18, now.AddDays(3), 10080) { Key = "codex/secondary/10080" }
+        ], null, null, null, null, null, now);
+        _preview.SetSnapshot(sample);
+        FormatBox.ItemsSource = Enum.GetValues<ResetFormat>();
+        FormatBox.SelectedItem = settings.ResetFormat;
+        NormalBox.Text = settings.NormalColor;
+        WarningBox.Text = settings.WarningColor;
+        CriticalBox.Text = settings.CriticalColor;
+        BackgroundBox.Text = settings.BackgroundColor;
+        OpacitySlider.Value = settings.BackgroundOpacity;
+        RadiusSlider.Value = settings.Radius;
+        SpacingSlider.Value = settings.Spacing;
+        AlertsBox.IsChecked = settings.Notifications;
+        UpdatesBox.IsChecked = settings.AutoUpdate;
+        AdaptiveBox.IsChecked = settings.AdaptiveRefresh;
+        ShortcutBox.IsChecked = settings.DetailShortcut;
+        DefaultLimitsBox.IsChecked = settings.LimitOrder.Count == 0;
+        foreach (var key in settings.LimitOrder.Concat(sample.Available.Select(w => w.Key)).Distinct())
+        {
+            var window = sample.Available.FirstOrDefault(w => w.Key == key);
+            var box = new CheckBox
+            {
+                Content = window?.Name ?? $"{key} (unavailable)",
+                IsChecked = settings.LimitOrder.Count == 0 ? sample.Windows.Any(w => w.Key == key) : settings.LimitOrder.Contains(key),
+                ToolTip = key
+            };
+            _choices.Add((key, box));
+        }
+        RenderChoices();
         DisplayModeBox.ItemsSource = Enum.GetValues<DisplayMode>();
         AnchorBox.ItemsSource = Enum.GetValues<OverlayAnchor>();
         DisplayModeBox.SelectedItem = _settings.DisplayMode;
@@ -37,6 +77,74 @@ public partial class SettingsWindow : Window
         AutomaticPositionBox.Checked += (_, _) => SetManualFieldsEnabled(false);
         AutomaticPositionBox.Unchecked += (_, _) => SetManualFieldsEnabled(true);
         SetManualFieldsEnabled(!_settings.AutomaticPosition);
+        GeneralButton.IsEnabled = false;
+        AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdatePreview()));
+        AddHandler(ComboBox.SelectionChangedEvent, new SelectionChangedEventHandler((_, _) => UpdatePreview()));
+        AddHandler(Slider.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>((_, _) => UpdatePreview()));
+        AddHandler(CheckBox.CheckedEvent, new RoutedEventHandler((_, _) => UpdatePreview()));
+        AddHandler(CheckBox.UncheckedEvent, new RoutedEventHandler((_, _) => UpdatePreview()));
+        UpdatePreview();
+    }
+
+    private void OnGeneral(object sender, RoutedEventArgs e) => SetPage(false);
+    private void OnStyle(object sender, RoutedEventArgs e) => SetPage(true);
+
+    private void SetPage(bool style)
+    {
+        GeneralButton.IsEnabled = style;
+        StyleButton.IsEnabled = !style;
+        GeneralPage.Visibility = style ? Visibility.Collapsed : Visibility.Visible;
+        Appearance.Visibility = style ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RenderChoices()
+    {
+        LimitRows.Children.Clear();
+        for (int i = 0; i < _choices.Count; i++)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var index = i;
+            foreach (var direction in new[] { 1, -1 })
+            {
+                var button = new Button { Content = direction == 1 ? "↓" : "↑", Width = 40, MinWidth = 40, Padding = new Thickness(0), FontSize = 17, Margin = new Thickness(4,0,0,0),
+                    IsEnabled = index + direction >= 0 && index + direction < _choices.Count };
+                DockPanel.SetDock(button, Dock.Right);
+                button.Click += (_, _) =>
+                {
+                    var next = index + direction;
+                    (_choices[index], _choices[next]) = (_choices[next], _choices[index]);
+                    foreach (DockPanel old in LimitRows.Children) old.Children.Clear();
+                    RenderChoices();
+                    UpdatePreview();
+                };
+                row.Children.Add(button);
+            }
+            row.Children.Add(_choices[i].Box);
+            LimitRows.Children.Add(row);
+        }
+    }
+
+    private bool UpdatePreview()
+    {
+        LimitRows.IsEnabled = DefaultLimitsBox.IsChecked != true;
+        _settings.LimitOrder = LimitRows.IsEnabled ? _choices.Where(c => c.Box.IsChecked == true).Select(c => c.Key).ToList() : [];
+        if (new[] { NormalBox, WarningBox, CriticalBox, BackgroundBox }.Any(box => !AppSettings.ValidColor(box.Text)))
+            return false;
+        _settings.NormalColor = NormalBox.Text;
+        _settings.WarningColor = WarningBox.Text;
+        _settings.CriticalColor = CriticalBox.Text;
+        _settings.BackgroundColor = BackgroundBox.Text;
+        _settings.BackgroundOpacity = (int)OpacitySlider.Value;
+        _settings.Radius = (int)RadiusSlider.Value;
+        _settings.Spacing = (int)SpacingSlider.Value;
+        _settings.ResetFormat = (ResetFormat)FormatBox.SelectedItem;
+        _settings.DisplayMode = (DisplayMode)DisplayModeBox.SelectedItem;
+        _settings.ShowResetTime = ShowResetTimeBox.IsChecked == true;
+        _settings.OverlayFontSize = OverlayFontSizeSlider.Value;
+        if (int.TryParse(WarningThresholdBox.Text, out var warning)) _settings.WarningThreshold = warning;
+        if (int.TryParse(CriticalThresholdBox.Text, out var critical)) _settings.CriticalThreshold = critical;
+        _preview.UpdateSettings(_settings);
+        return true;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -90,18 +198,29 @@ public partial class SettingsWindow : Window
             StatusText.Text = "Enter valid numbers using a period for decimal values.";
             return;
         }
+        if (!double.IsFinite(offsetX) || !double.IsFinite(offsetY))
+        {
+            StatusText.Text = "Enter finite position offsets.";
+            return;
+        }
         if (refresh is < 30 or > 300 || warning is < 1 or > 99 || critical < 0 || critical >= warning)
         {
             StatusText.Text = "Refresh must be 30–300 seconds; thresholds must be 0 ≤ critical < warning ≤ 99.";
             return;
         }
 
-        _settings.DisplayMode = DisplayModeBox.SelectedItem is DisplayMode mode ? mode : DisplayMode.Compact;
+        if (!UpdatePreview() || (LimitRows.IsEnabled && _settings.LimitOrder.Count == 0))
+        {
+            StatusText.Text = "Use #RRGGBB colors and select at least one limit.";
+            return;
+        }
+        _settings.AutoUpdate = UpdatesBox.IsChecked == true;
+        _settings.Notifications = AlertsBox.IsChecked == true;
+        _settings.DetailShortcut = ShortcutBox.IsChecked == true;
+        _settings.AdaptiveRefresh = AdaptiveBox.IsChecked == true;
         _settings.Anchor = AnchorBox.SelectedItem is OverlayAnchor anchor ? anchor : OverlayAnchor.BottomCenter;
         _settings.AutomaticPosition = AutomaticPositionBox.IsChecked == true;
         _settings.ShowOverlay = ShowOverlayBox.IsChecked == true;
-        _settings.ShowResetTime = ShowResetTimeBox.IsChecked == true;
-        _settings.OverlayFontSize = Math.Round(OverlayFontSizeSlider.Value);
         _settings.OffsetX = offsetX;
         _settings.OffsetY = offsetY;
         _settings.RefreshIntervalSeconds = refresh;
@@ -114,22 +233,6 @@ public partial class SettingsWindow : Window
     }
 
     private void OnCancel(object sender, RoutedEventArgs e) => Close();
-
-    private static AppSettings Copy(AppSettings settings) => new()
-    {
-        DisplayMode = settings.DisplayMode,
-        Anchor = settings.Anchor,
-        AutomaticPosition = settings.AutomaticPosition,
-        ShowOverlay = settings.ShowOverlay,
-        ShowResetTime = settings.ShowResetTime,
-        OverlayFontSize = settings.OverlayFontSize,
-        OffsetX = settings.OffsetX,
-        OffsetY = settings.OffsetY,
-        RefreshIntervalSeconds = settings.RefreshIntervalSeconds,
-        StartWithWindows = settings.StartWithWindows,
-        WarningThreshold = settings.WarningThreshold,
-        CriticalThreshold = settings.CriticalThreshold
-    };
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int valueSize);
