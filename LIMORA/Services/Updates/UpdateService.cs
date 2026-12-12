@@ -149,6 +149,15 @@ public sealed class UpdateService : IDisposable
         param([int]$ProcessId, [string]$ExecutablePath, [string]$StagedPath)
         $ErrorActionPreference = 'Stop'
         try {
+            $watchers = Get-CimInstance -ClassName Win32_Process -Filter "Name = 'LIMORA.exe'" |
+                Where-Object {
+                    $_.ProcessId -ne $ProcessId -and
+                    $_.ExecutablePath -ieq $ExecutablePath -and
+                    $_.CommandLine -match '(?:^|\s)--watcher(?:\s|$)'
+                }
+            foreach ($watcher in $watchers) {
+                Stop-Process -Id $watcher.ProcessId -Force
+            }
             Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
             [System.IO.File]::Replace($StagedPath, $ExecutablePath, $null)
             Start-Process -FilePath $ExecutablePath
