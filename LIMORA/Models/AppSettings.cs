@@ -22,7 +22,7 @@ public sealed class AppSettings
 
     public ResetFormat ResetFormat { get; set; }
     public bool Notifications { get; set; } = true;
-    public bool AutoUpdate { get; set; }
+    public bool AutoUpdate { get; set; } = true;
     public bool DetailShortcut { get; set; } = true;
     public bool AdaptiveRefresh { get; set; } = true;
     public string NormalColor { get; set; } = "#B8D8BD";

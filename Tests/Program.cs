@@ -5,6 +5,7 @@ using LIMORA.Models;
 using LIMORA.Services;
 using LIMORA.Services.Codex;
 using LIMORA.Services.Settings;
+using LIMORA.Services.Updates;
 using LIMORA.Services.Windows;
 using LIMORA.ViewModels;
 
@@ -20,6 +21,7 @@ var tests = new (string Name, Action Run)[]
     ("omits rate window labels and shows concise reset dates", OmitsRateWindowLabels),
     ("unavailable snapshot is restored when Codex returns online", RestoresOnlineStateAfterUnavailableSnapshot),
     ("missing Codex CLI reports unavailable limits", MissingCodexCliReportsUnavailable),
+    ("respects automatic update preferences and retry intervals", AutomaticUpdates),
     ("round-trips settings", RoundTripsSettings),
     ("applies overlay font size settings", AppliesOverlayFontSizeSettings),
     ("renders per-limit colors, details and stale recovery", IndicatorStates),
@@ -120,6 +122,29 @@ static void MissingCodexCliReportsUnavailable()
     provider.SnapshotChanged += viewModel.SetSnapshot;
     provider.RefreshAsync().GetAwaiter().GetResult();
     Equal("Limits unavailable", viewModel.Text);
+}
+
+static void AutomaticUpdates()
+{
+    True(new AppSettings().AutoUpdate && SettingsSerialization.Deserialize("{}").AutoUpdate, "Default updates");
+    var disabled = new AppSettings { AutoUpdate = false };
+    True(!SettingsSerialization.Deserialize(SettingsSerialization.Serialize(disabled)).AutoUpdate, "Keep opt-out");
+    var dir = Directory.CreateTempSubdirectory("limora-updates-");
+    try
+    {
+        var path = Path.Combine(dir.FullName, "last-update-check");
+        True(UpdateService.IsCheckDue(path, DateTime.UtcNow), "First check");
+        File.WriteAllText(path, "retry");
+        var attempt = File.GetLastWriteTimeUtc(path);
+        True(!UpdateService.IsCheckDue(path, attempt.AddMinutes(59)), "Throttle failed attempts");
+        True(UpdateService.IsCheckDue(path, attempt.AddHours(1)), "Retry after one hour");
+        File.WriteAllText(path, string.Empty);
+        var success = File.GetLastWriteTimeUtc(path);
+        True(!UpdateService.IsCheckDue(path, success.AddHours(23)), "Throttle successful checks");
+        True(UpdateService.IsCheckDue(path, success.AddDays(1)), "Daily check");
+        True(UpdateService.IsCheckDue(path, success.AddMinutes(-1)), "Clock moved backwards");
+    }
+    finally { dir.Delete(recursive: true); }
 }
 
 static void RoundTripsSettings()
@@ -240,7 +265,6 @@ static void CustomSettings()
     Equal(ResetFormat.Both, saved.ResetFormat);
     saved.LimitOrder = ["missing"];
     Equal(93, saved.SelectWindows(snapshot).Single().RemainingPercent);
-    True(!new AppSettings().AutoUpdate, "Auto-install requires opt-in");
 }
 
 static void Forecasts()

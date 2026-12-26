@@ -24,6 +24,15 @@ public sealed class UpdateService : IDisposable
         ? new Version(version.Major, version.Minor, Math.Max(0, version.Build))
         : new Version(0, 0, 0);
 
+    public static bool IsCheckDue(string marker, DateTime utcNow)
+    {
+        if (!File.Exists(marker)) return true;
+        var elapsed = utcNow - File.GetLastWriteTimeUtc(marker);
+        // Empty markers from earlier versions represent daily checks.
+        var interval = File.ReadAllText(marker) == "retry" ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1);
+        return elapsed < TimeSpan.Zero || elapsed >= interval;
+    }
+
     public async Task<AvailableUpdate?> FindAvailableUpdateAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -156,10 +165,12 @@ public sealed class UpdateService : IDisposable
                     $_.CommandLine -match '(?:^|\s)--watcher(?:\s|$)'
                 }
             foreach ($watcher in $watchers) {
-                Stop-Process -Id $watcher.ProcessId -Force
+                Stop-Process -Id $watcher.ProcessId -Force -PassThru | Wait-Process
             }
             Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
-            [System.IO.File]::Move($StagedPath, $ExecutablePath, $true)
+            $backup = "$StagedPath.bak"
+            [System.IO.File]::Replace($StagedPath, $ExecutablePath, $backup)
+            Remove-Item -LiteralPath $backup -Force -ErrorAction Continue
             Start-Process -FilePath $ExecutablePath
         }
         catch {

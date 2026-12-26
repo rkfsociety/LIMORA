@@ -40,7 +40,7 @@ public sealed class AppServices : IDisposable
     private bool _editing;
     private readonly UsageHistory _history;
     private readonly DispatcherTimer _details = new() { Interval = TimeSpan.FromSeconds(8) };
-    private readonly DispatcherTimer _updates = new() { Interval = TimeSpan.FromDays(1) };
+    private readonly DispatcherTimer _updates = new() { Interval = TimeSpan.FromMinutes(15) };
     private string? _profile;
     private HistoryWindow? _historyWindow;
 
@@ -294,15 +294,19 @@ public sealed class AppServices : IDisposable
         _updating = true;
         try
         {
+            var marker = Path.Combine(_settingsService.DirectoryPath, "last-update-check");
             if (automatic)
             {
-                // Throttle across short Codex sessions and failed installer restarts.
-                var marker = Path.Combine(_settingsService.DirectoryPath, "last-update-check");
-                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(marker) < TimeSpan.FromDays(1)) return;
-                File.WriteAllText(marker, string.Empty);
+                if (!UpdateService.IsCheckDue(marker, DateTime.UtcNow)) return;
+                File.WriteAllText(marker, "retry");
             }
             var update = await _updateService.FindAvailableUpdateAsync();
-            if (_disposed || (automatic && (!Settings.AutoUpdate || update is null))) return;
+            if (_disposed || (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating))) return;
+            if (automatic && update is null)
+            {
+                File.WriteAllText(marker, string.Empty);
+                return;
+            }
             if (update is null)
             {
                 System.Windows.MessageBox.Show(
@@ -338,6 +342,8 @@ public sealed class AppServices : IDisposable
                 File.Delete(stagedPath);
                 return;
             }
+            // Avoid an install loop if the helper restarts the previous version.
+            if (automatic) File.WriteAllText(marker, string.Empty);
             _updateService.StartInstallAfterExit(stagedPath, executablePath, Environment.ProcessId);
             _logger.Write("info", "update_install_started", $"Installing LIMORA {update.Version.ToString(3)} after shutdown.");
             System.Windows.Application.Current.Shutdown();
