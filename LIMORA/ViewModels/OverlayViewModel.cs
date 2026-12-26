@@ -21,6 +21,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     public bool Expanded { get; private set; }
     public IReadOnlySet<string> Risks { get; set; } = new HashSet<string>();
     public List<Indicator> Items { get; private set; } = [];
+    public bool TwoRows => _settings.TwoRows && Items.Count > 1;
     public System.Windows.CornerRadius Radius => new(_settings.Radius);
     public Brush Background => new SolidColorBrush(Parse(_settings.BackgroundColor)) { Opacity = _settings.BackgroundOpacity / 100d };
     private static Color Parse(string hex) => (Color)ColorConverter.ConvertFromString(hex);
@@ -82,6 +83,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         {
             Text = _codexOnline ? "Лимиты недоступны" : "Codex недоступен";
             Items = [new(Text, Brushes.Silver, 0, false, [])];
+            OnPropertyChanged(nameof(TwoRows));
             OnPropertyChanged(nameof(Items));
             Tooltip = _codexOnline ? "Codex запущен, но данные о лимитах недоступны." : "Ожидание запуска Codex Desktop.";
             return;
@@ -115,6 +117,12 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
                 [7 * Math.PI * w.RemainingPercent / 100, 24], mode == DisplayMode.Bars, w.RemainingPercent * .68));
         }
         if (Stale) Items.Add(new($"Данные устарели · {_snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}", Brushes.Silver, 12, false, []));
+        if (TwoRows)
+        {
+            var secondRow = (Items.Count + 1) / 2;
+            Items[secondRow] = Items[secondRow] with { Gap = 0 };
+        }
+        OnPropertyChanged(nameof(TwoRows));
         Text = string.Join("  ·  ", Items.Select(i => i.Text));
         OnPropertyChanged(nameof(Items));
         var plan = string.IsNullOrWhiteSpace(_snapshot.PlanType) ? "" : $"Тариф: {_snapshot.PlanType}. ";

@@ -71,6 +71,7 @@ public partial class SettingsWindow : Window
         RightPositionRadio.IsChecked = !_settings.AutomaticPosition && LeftPositionRadio.IsChecked != true;
         ShowOverlayBox.IsChecked = _settings.ShowOverlay;
         ShowResetTimeBox.IsChecked = _settings.ShowResetTime;
+        TwoRowsBox.IsChecked = _settings.TwoRows;
         OverlayFontSizeSlider.Value = _settings.OverlayFontSize;
         OffsetXBox.Text = _settings.OffsetX.ToString(CultureInfo.InvariantCulture);
         OffsetYBox.Text = _settings.OffsetY.ToString(CultureInfo.InvariantCulture);
@@ -145,6 +146,7 @@ public partial class SettingsWindow : Window
         _settings.ResetFormat = (ResetFormat)FormatBox.SelectedValue;
         _settings.DisplayMode = (DisplayMode)DisplayModeBox.SelectedValue;
         _settings.ShowResetTime = ShowResetTimeBox.IsChecked == true;
+        _settings.TwoRows = TwoRowsBox.IsChecked == true;
         _settings.OverlayFontSize = OverlayFontSizeSlider.Value;
         if (int.TryParse(WarningThresholdBox.Text, out var warning)) _settings.WarningThreshold = warning;
         if (int.TryParse(CriticalThresholdBox.Text, out var critical)) _settings.CriticalThreshold = critical;

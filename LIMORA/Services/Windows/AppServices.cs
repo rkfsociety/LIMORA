@@ -23,7 +23,7 @@ public sealed class AppServices : IDisposable
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _notificationTimer;
     private readonly DispatcherTimer _countdownTimer;
-    private readonly DispatcherTimer _composerRetryTimer;
+    private readonly DispatcherTimer _composerTimer;
     private readonly DispatcherTimer? _codexExitTimer;
     private TargetWindowState? _latestState;
     private Rectangle? _composerRelative;
@@ -32,7 +32,7 @@ public sealed class AppServices : IDisposable
     private nint _lastWindow;
     private long _positionRevision;
     private int _composerRetries;
-    private bool _composerSearchCompleted;
+    private bool _searchingComposer;
     private bool _disposed;
     private bool _refreshing;
     private bool _refreshPending;
@@ -75,11 +75,11 @@ public sealed class AppServices : IDisposable
         _notificationTimer.Tick += (_, _) => { _notificationTimer.Stop(); if (IsTargetVisible) _ = RefreshAsync(); };
         _countdownTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
         _countdownTimer.Tick += (_, _) => _viewModel.RefreshCountdowns();
-        _composerRetryTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
-        _composerRetryTimer.Tick += (_, _) =>
+        _composerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+        _composerTimer.Tick += (_, _) =>
         {
-            _composerRetryTimer.Stop();
-            if (!_composerSearchCompleted && IsTargetVisible && _composerRetries < 3) _ = SearchForComposerAsync(_latestState!, _positionRevision);
+            if (IsTargetVisible && !IsCalibrating && !_editing && (Settings.ShowOverlay || _viewModel.Expanded))
+                _ = SearchForComposerAsync(_latestState!, _positionRevision);
         };
         if (exitWhenCodexCloses)
         {
@@ -121,12 +121,11 @@ public sealed class AppServices : IDisposable
         if (state is null || state.IsMinimized)
         {
             _latestState = state;
-            _composerRetryTimer.Stop();
+            _composerTimer.Stop();
             if (state is null)
             {
                 _composerRelative = null;
                 _lastWindow = 0;
-                _composerSearchCompleted = false;
             }
             _overlay.SetShortcut(false);
             if (_viewModel.Snapshot is not null) _viewModel.SetSnapshot(null);
@@ -165,7 +164,6 @@ public sealed class AppServices : IDisposable
             _lastWindowSize = state.Bounds.Size;
             _lastDpi = state.Dpi;
             _composerRelative = null;
-            _composerSearchCompleted = false;
             _composerRetries = 0;
             _positionRevision++;
         }
@@ -175,8 +173,10 @@ public sealed class AppServices : IDisposable
         else _overlay.Hide();
         Position(state, GetComposerBounds(state));
 
-        if (geometryChanged)
+        if (geometryChanged || becameVisible)
         {
+            _composerTimer.Interval = TimeSpan.FromSeconds(2);
+            _composerTimer.Start();
             _ = SearchForComposerAsync(state, _positionRevision);
         }
         if (becameVisible)
@@ -197,6 +197,13 @@ public sealed class AppServices : IDisposable
         }
     }
 
+    public void SetTwoRows(bool enabled)
+    {
+        Settings.TwoRows = enabled;
+        _viewModel.UpdateSettings(Settings);
+        SaveSettings();
+    }
+
     public void SetDisplayMode(DisplayMode mode)
     {
         Settings.DisplayMode = mode;
@@ -213,9 +220,7 @@ public sealed class AppServices : IDisposable
         }
         if (_composerRelative is null)
         {
-            _composerRetryTimer.Stop();
             _composerRetries = 0;
-            _composerSearchCompleted = false;
             _positionRevision++;
         }
         Settings.Anchor = anchor;
@@ -225,7 +230,7 @@ public sealed class AppServices : IDisposable
         if (_latestState is { IsMinimized: false } state)
         {
             Position(state, GetComposerBounds(state));
-            if (_composerRelative is null && !_composerSearchCompleted)
+            if (_composerRelative is null)
                 _ = SearchForComposerAsync(state, _positionRevision);
         }
     }
@@ -234,7 +239,6 @@ public sealed class AppServices : IDisposable
     {
         Settings.AutomaticPosition = true;
         _composerRelative = null;
-        _composerSearchCompleted = false;
         _composerRetries = 0;
         _positionRevision++;
         SaveSettings();
@@ -457,9 +461,7 @@ public sealed class AppServices : IDisposable
             Position(state, GetComposerBounds(state));
             if (_composerRelative is null)
             {
-                _composerRetryTimer.Stop();
                 _composerRetries = 0;
-                _composerSearchCompleted = false;
                 _ = SearchForComposerAsync(state, _positionRevision);
             }
         }
@@ -550,29 +552,34 @@ public sealed class AppServices : IDisposable
 
     private async Task SearchForComposerAsync(TargetWindowState state, long revision)
     {
-        if (!IsTargetVisible) return;
-        _composerRetries++;
-        var bounds = await _tracker.FindComposerBoundsAsync(state.Handle, state.Bounds, CancellationToken.None);
-        if (_disposed || revision != _positionRevision || _latestState is not { IsMinimized: false } current || current.Handle != state.Handle)
+        if (_searchingComposer || !IsTargetVisible) return;
+        _searchingComposer = true;
+        Rectangle? bounds;
+        try
+        {
+            bounds = await _tracker.FindComposerBoundsAsync(state.Handle, state.Bounds, CancellationToken.None);
+        }
+        finally { _searchingComposer = false; }
+
+        if (_disposed || IsCalibrating || revision != _positionRevision ||
+            _latestState is not { IsMinimized: false } current || current.Handle != state.Handle || current.Bounds != state.Bounds)
             return;
 
         if (bounds is { } composer)
         {
-            _composerRelative = new Rectangle(composer.Left - current.Bounds.Left, composer.Top - current.Bounds.Top, composer.Width, composer.Height);
-            _composerSearchCompleted = true;
-            Position(current, GetComposerBounds(current));
-            return;
+            _composerRetries = 0;
+            _composerTimer.Interval = TimeSpan.FromSeconds(2);
+            var relative = new Rectangle(composer.Left - current.Bounds.Left, composer.Top - current.Bounds.Top, composer.Width, composer.Height);
+            if (_composerRelative == relative) return;
+            _composerRelative = relative;
+            Position(current, composer);
         }
-
-        if (_composerRetries >= 3)
+        else if (++_composerRetries == 3)
         {
-            _composerSearchCompleted = true;
+            _composerTimer.Interval = TimeSpan.FromSeconds(30);
+            _composerRelative = null;
+            Position(current, null);
             _logger.Write("info", "composer_detection_fallback", "The Codex composer could not be located; using the configured window anchor.");
-        }
-        else
-        {
-            _composerRetryTimer.Stop();
-            _composerRetryTimer.Start();
         }
     }
 
@@ -600,7 +607,7 @@ public sealed class AppServices : IDisposable
         _refreshTimer.Stop();
         _notificationTimer.Stop();
         _countdownTimer.Stop();
-        _composerRetryTimer.Stop();
+        _composerTimer.Stop();
         _codexExitTimer?.Stop();
         _provider.SnapshotChanged -= OnSnapshotChanged;
         _provider.UpdatedNotification -= OnRateLimitNotification;

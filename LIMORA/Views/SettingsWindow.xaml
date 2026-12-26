@@ -169,6 +169,7 @@
               </Grid>
             </Grid>
             <CheckBox x:Name="ShowOverlayBox" Content="Показывать оверлей рядом с Codex" Margin="0,12,0,0"/>
+            <CheckBox x:Name="TwoRowsBox" Content="Лимиты в две строки"/>
             <CheckBox x:Name="ShowResetTimeBox" Content="Время сброса в подробном и адаптивном режимах"/>
           </StackPanel>
         </Border>

@@ -15,10 +15,19 @@ public static class OverlayPositionCalculator
         int y;
         if (settings.AutomaticPosition && composer is { } found)
         {
-            var minX = window.Left + Math.Min(12, Math.Max(0, (window.Width - overlay.Width) / 2));
-            var maxX = Math.Max(minX, window.Right - overlay.Width - 12);
-            x = Math.Clamp(found.Right + 8, minX, maxX);
+            var gap = Math.Max(1, (int)Math.Round(8 * scale));
             y = found.Top + (found.Height - overlay.Height) / 2;
+            if (found.Right + gap + overlay.Width <= window.Right - 4)
+                x = found.Right + gap;
+            else if (found.Left - gap - overlay.Width >= window.Left + 4)
+                x = found.Left - gap - overlay.Width;
+            else
+            {
+                x = found.Right - overlay.Width;
+                y = found.Top - gap - overlay.Height;
+                if (y < window.Top + 4 && found.Bottom + gap + overlay.Height <= window.Bottom - 4)
+                    y = found.Bottom + gap;
+            }
         }
         else
         {

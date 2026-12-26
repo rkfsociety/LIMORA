@@ -15,6 +15,7 @@ public sealed class TrayService : IDisposable
     private readonly Forms.ToolStripMenuItem _calibrateItem;
     private readonly Forms.ToolStripMenuItem _checkForUpdatesItem;
     private readonly Forms.ToolStripMenuItem _automaticPositionItem;
+    private readonly Forms.ToolStripMenuItem _twoRowsItem = new("В две строки") { CheckOnClick = true };
     private readonly Dictionary<DisplayMode, Forms.ToolStripMenuItem> _displayItems = [];
     private readonly Dictionary<OverlayAnchor, Forms.ToolStripMenuItem> _anchorItems = [];
     private readonly Forms.ContextMenuStrip _menu;
@@ -34,6 +35,10 @@ public sealed class TrayService : IDisposable
             _displayItems[mode] = item;
             displayMenu.DropDownItems.Add(item);
         }
+
+        displayMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
+        _twoRowsItem.Click += (_, _) => _services.SetTwoRows(_twoRowsItem.Checked);
+        displayMenu.DropDownItems.Add(_twoRowsItem);
 
         var positionMenu = new Forms.ToolStripMenuItem("Положение");
         _automaticPositionItem = new Forms.ToolStripMenuItem("Автоматически");
@@ -110,6 +115,7 @@ public sealed class TrayService : IDisposable
     private void SyncMenuState()
     {
         _showOverlayItem.Checked = _services.Settings.ShowOverlay;
+        _twoRowsItem.Checked = _services.Settings.TwoRows;
         _startWithWindowsItem.Checked = _services.Settings.StartWithWindows;
         _calibrateItem.Checked = _services.IsCalibrating;
         _calibrateItem.Text = _services.IsCalibrating ? "Завершить калибровку" : "Настроить положение";

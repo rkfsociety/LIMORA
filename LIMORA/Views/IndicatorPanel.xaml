@@ -8,9 +8,20 @@
           BorderThickness="1" BorderBrush="{Binding CalibrationAccent}" ToolTip="{Binding Tooltip}">
     <ItemsControl ItemsSource="{Binding Items}" FontFamily="Segoe UI Variable Text, Segoe UI"
                   FontSize="{Binding OverlayFontSize}" FontWeight="SemiBold">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
+      <ItemsControl.Style>
+        <Style TargetType="ItemsControl">
+          <Setter Property="ItemsPanel">
+            <Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></Setter.Value>
+          </Setter>
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding TwoRows}" Value="True">
+              <Setter Property="ItemsPanel">
+                <Setter.Value><ItemsPanelTemplate><UniformGrid Rows="2"/></ItemsPanelTemplate></Setter.Value>
+              </Setter>
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </ItemsControl.Style>
       <ItemsControl.ItemTemplate>
         <DataTemplate>
           <StackPanel Orientation="Horizontal">

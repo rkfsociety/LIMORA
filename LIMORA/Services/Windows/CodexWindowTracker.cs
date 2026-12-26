@@ -158,12 +158,17 @@ public sealed class CodexWindowTracker : IDisposable
         return WindowsNative.GetWindowRect(hwnd, out var rect) ? (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top) : 0;
     }
 
+    private (nint Handle, AutomationElement Panel)? _composer;
+    private Task<Rectangle?>? _pendingSearch;
+
     public async Task<Rectangle?> FindComposerBoundsAsync(nint hwnd, Rectangle windowBounds, CancellationToken cancellationToken)
     {
+        // A timeout cannot cancel an outstanding UI Automation call.
+        if (_pendingSearch is { IsCompleted: false }) return null;
         try
         {
-            return await Task.Run(() => FindComposerBounds(hwnd, windowBounds), cancellationToken)
-                .WaitAsync(TimeSpan.FromSeconds(4), cancellationToken).ConfigureAwait(false);
+            _pendingSearch = Task.Run(() => FindComposerBounds(hwnd, windowBounds), cancellationToken);
+            return await _pendingSearch.WaitAsync(TimeSpan.FromSeconds(4), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException or ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
@@ -172,8 +177,20 @@ public sealed class CodexWindowTracker : IDisposable
         }
     }
 
-    private static Rectangle? FindComposerBounds(nint hwnd, Rectangle windowBounds)
+    private Rectangle? FindComposerBounds(nint hwnd, Rectangle windowBounds)
     {
+        if (_composer is { } cached && cached.Handle == hwnd)
+        {
+            try
+            {
+                if (PanelBounds(cached.Panel, windowBounds) is { } bounds) return bounds;
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                _logger.Write("debug", "composer_panel_detached", ex.GetType().Name);
+            }
+        }
+        _composer = null;
         var root = AutomationElement.FromHandle(hwnd);
         var condition = new OrCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
@@ -184,8 +201,24 @@ public sealed class CodexWindowTracker : IDisposable
         var examined = Math.Min(elements.Count, 250);
         for (var index = 0; index < examined; index++)
         {
-            var rectangle = elements[index].Current.BoundingRectangle;
-            if (rectangle.IsEmpty || rectangle.Width < windowBounds.Width * 0.22 || rectangle.Height < 22 || rectangle.Height > 500)
+            var element = elements[index];
+            var info = element.Current;
+            var rectangle = info.BoundingRectangle;
+            if (rectangle.IsEmpty || info.IsOffscreen || !info.IsEnabled) continue;
+            if (info.ControlType == ControlType.Edit && info.ClassName.Contains("ProseMirror", StringComparison.Ordinal))
+            {
+                var parent = TreeWalker.RawViewWalker.GetParent(element);
+                for (int level = 0; level < 3 && parent is not null; level++, parent = TreeWalker.RawViewWalker.GetParent(parent))
+                {
+                    if (!parent.Current.ClassName.Contains("ComposerLayoutBody", StringComparison.Ordinal)) continue;
+                    if (PanelBounds(parent, windowBounds) is { } panel)
+                    {
+                        _composer = (hwnd, parent);
+                        return panel;
+                    }
+                }
+            }
+            if (rectangle.Width < windowBounds.Width * 0.22 || rectangle.Height < 22 || rectangle.Height > 500)
                 continue;
             if (rectangle.Left < windowBounds.Left || rectangle.Right > windowBounds.Right ||
                 rectangle.Top < windowBounds.Top + windowBounds.Height * 0.48 || rectangle.Bottom > windowBounds.Bottom)
@@ -200,6 +233,16 @@ public sealed class CodexWindowTracker : IDisposable
             }
         }
         return best;
+    }
+
+    private static Rectangle? PanelBounds(AutomationElement panel, Rectangle window)
+    {
+        var rect = panel.Current.BoundingRectangle;
+        if (rect.IsEmpty || panel.Current.IsOffscreen || rect.Width < 100 || rect.Height < 22 ||
+            rect.Bottom < window.Top + window.Height * .5 || rect.Height > window.Height * .85)
+            return null;
+        var bounds = Rectangle.FromLTRB((int)rect.Left, (int)rect.Top, (int)Math.Ceiling(rect.Right), (int)Math.Ceiling(rect.Bottom));
+        return window.Contains(bounds) ? bounds : null;
     }
 
     public void PositionOverlay(OverlayWindow overlay, TargetWindowState state, AppSettings settings, Rectangle? composerBounds)

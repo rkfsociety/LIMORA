@@ -11,6 +11,7 @@ public sealed class AppSettings
     public OverlayAnchor Anchor { get; set; } = OverlayAnchor.BottomCenter;
     public bool AutomaticPosition { get; set; } = true;
     public bool ShowOverlay { get; set; } = true;
+    public bool TwoRows { get; set; }
     public bool ShowResetTime { get; set; } = true;
     public double OverlayFontSize { get; set; } = 16;
     public double OffsetX { get; set; }

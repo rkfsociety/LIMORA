@@ -31,7 +31,8 @@ var tests = new (string Name, Action Run)[]
     ("reads history before and after a locked day", LockedHistoryDay),
     ("adjusts polling for inactivity and reset", RefreshCadence),
     ("positions relative to the Codex window", PositionsRelativeToWindow),
-    ("positions above the detected composer", PositionsByComposer),
+    ("avoids the composer on the right, left and above", PositionsByComposer),
+    ("lays out limits in two rows without changing the display mode", TwoRowIndicators),
     ("clamps the overlay inside narrow windows", ClampsNarrowWindow)
 };
 
@@ -165,6 +166,7 @@ static void RoundTripsSettings()
         RefreshIntervalSeconds = 60,
         StartWithWindows = true,
         ShowResetTime = false,
+        TwoRows = true,
         OverlayFontSize = 20,
         WarningThreshold = 55,
         CriticalThreshold = 18
@@ -172,6 +174,7 @@ static void RoundTripsSettings()
     var json = SettingsSerialization.Serialize(settings);
     var roundTrip = SettingsSerialization.Deserialize(json);
     Equal(settings.DisplayMode, roundTrip.DisplayMode);
+    True(roundTrip.TwoRows, "Persist two rows");
     Equal(settings.Anchor, roundTrip.Anchor);
     Equal(settings.AutomaticPosition, roundTrip.AutomaticPosition);
     Equal(settings.OffsetX, roundTrip.OffsetX);
@@ -205,7 +208,33 @@ static void PositionsByComposer()
     var result = OverlayPositionCalculator.Calculate(
         new Rectangle(100, 50, 1200, 900), new Size(240, 40), 96, settings,
         new Rectangle(200, 700, 900, 180));
-    Equal(new Point(1048, 770), result);
+    Equal(new Point(860, 652), result);
+    var window = new Rectangle(0, 0, 2560, 1392);
+    var overlay = new Size(160, 64);
+    var panel = new Rectangle(898, 1278, 737, 98);
+    Equal(new Point(1643, 1295), OverlayPositionCalculator.Calculate(window, overlay, 96, settings, panel));
+    Equal(new Point(1647, 1295), OverlayPositionCalculator.Calculate(window, overlay, 144, settings, panel));
+    panel.X = 1800;
+    Equal(new Point(1632, 1295), OverlayPositionCalculator.Calculate(window, overlay, 96, settings, panel));
+    panel.Height = 198;
+    panel.Y -= 100;
+    Equal(new Point(1632, 1245), OverlayPositionCalculator.Calculate(window, overlay, 96, settings, panel));
+}
+
+static void TwoRowIndicators()
+{
+    var settings = new AppSettings { DisplayMode = DisplayMode.Rings, TwoRows = true };
+    var vm = new OverlayViewModel(settings);
+    var now = DateTimeOffset.UtcNow;
+    vm.SetSnapshot(Sample(now, 77, now.AddHours(1)));
+    True(vm.TwoRows && vm.Items.All(item => item.Ring && item.Gap == 0), "Align both rows");
+    settings.TwoRows = false;
+    vm.UpdateSettings(settings);
+    True(!vm.TwoRows && vm.Items[1].Gap == settings.Spacing, "Restore horizontal spacing");
+    settings.TwoRows = true;
+    settings.LimitOrder = ["Week"];
+    vm.UpdateSettings(settings);
+    True(!vm.TwoRows && vm.Items.Count == 1, "Avoid an empty second row");
 }
 
 static void ClampsNarrowWindow()
