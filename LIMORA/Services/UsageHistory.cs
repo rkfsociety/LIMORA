@@ -68,10 +68,10 @@ public sealed class UsageHistory(string directory, LocalLogger logger)
             if (!settings.Notifications || !selected.Contains(w)) continue;
             if (old is not null && w.RemainingPercent > old.RemainingPercent &&
                 (old.ResetsAt != w.ResetsAt || old.RemainingPercent == 0 || w.RemainingPercent == 100))
-                messages.Add($"{w.Name} restored to {w.RemainingPercent}%");
+                messages.Add($"{w.DisplayName} · лимит восстановлен до {w.RemainingPercent}%");
             else if (old is not null && AlertThresholds.Any(t => old.RemainingPercent > t && w.RemainingPercent <= t))
-                messages.Add($"{w.Name} · {w.RemainingPercent}% remaining");
-            else if (newRisk) messages.Add($"{w.Name} may run out before reset");
+                messages.Add($"{w.DisplayName} · осталось {w.RemainingPercent}%");
+            else if (newRisk) messages.Add($"{w.DisplayName} · лимит может закончиться до сброса");
         }
         _previous = snapshot;
         if (pending.Count == 0) return messages;

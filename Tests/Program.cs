@@ -51,6 +51,12 @@ static void ParsesPrimaryAndSecondary()
         """)!;
     Equal(2, snapshot.Windows.Count);
     Equal("5h", snapshot.Windows[0].Label);
+    Equal("5 ч", snapshot.Windows[0].DisplayName);
+    Equal("Неделя", snapshot.Windows[1].DisplayName);
+    Equal("extra · 30 мин", LimitWindow.LocalizeName("extra · 30m"));
+    Equal("custom", LimitWindow.LocalizeName("custom"));
+    Equal("Подробный", DisplayMode.Detailed.Title());
+    Equal("Обратный отсчёт", ResetFormat.Countdown.Title());
     Equal(73, snapshot.Windows[0].RemainingPercent);
     Equal("Week", snapshot.Windows[1].Label);
     Equal(41, snapshot.Windows[1].RemainingPercent);
@@ -72,9 +78,9 @@ static void ParsesMultipleLimitIds()
 static void FormatsResetTime()
 {
     var now = new DateTimeOffset(2026, 10, 15, 9, 0, 0, TimeSpan.Zero);
-    Equal("2h 14m", OverlayViewModel.FormatRemaining(now.AddHours(2).AddMinutes(14), now));
-    Equal("3d 8h", OverlayViewModel.FormatRemaining(now.AddDays(3).AddHours(8), now));
-    Equal("now", OverlayViewModel.FormatRemaining(now.AddSeconds(-1), now));
+    Equal("2 ч 14 мин", OverlayViewModel.FormatRemaining(now.AddHours(2).AddMinutes(14), now));
+    Equal("3 д 8 ч", OverlayViewModel.FormatRemaining(now.AddDays(3).AddHours(8), now));
+    Equal("сейчас", OverlayViewModel.FormatRemaining(now.AddSeconds(-1), now));
 }
 
 static void FormatsAbsoluteResetTime()
@@ -93,7 +99,7 @@ static void OmitsRateWindowLabels()
             new LimitWindow("5h", 82, resetAt, 300),
             new LimitWindow("Week", 35, resetAt.AddDays(4), 10_080)
         ], null, null, null, null, null, DateTimeOffset.Now));
-    True(!viewModel.Text.Contains("5h", StringComparison.Ordinal) && !viewModel.Text.Contains("Week", StringComparison.Ordinal),
+    True(!viewModel.Text.Contains("5 ч", StringComparison.Ordinal) && !viewModel.Text.Contains("Неделя", StringComparison.Ordinal),
         "The overlay should identify the windows by order rather than labels.");
     True(viewModel.Text.Contains($"82% · {OverlayViewModel.FormatResetTime(resetAt, 300)}", StringComparison.Ordinal),
         "The five-hour window should show only the reset time.");
@@ -107,7 +113,7 @@ static void RestoresOnlineStateAfterUnavailableSnapshot()
     viewModel.SetCodexOnline(false);
     viewModel.SetSnapshot(null);
     viewModel.SetCodexOnline(true);
-    Equal("Limits unavailable", viewModel.Text);
+    Equal("Лимиты недоступны", viewModel.Text);
 
     var snapshot = RateLimitParser.Parse("""{"rateLimits":{"primary":{"usedPercent":27,"windowDurationMins":300}}}""")!;
     viewModel.SetSnapshot(snapshot);
@@ -121,7 +127,7 @@ static void MissingCodexCliReportsUnavailable()
     using var provider = new CodexAppServerRateLimitProvider(null, new LocalLogger());
     provider.SnapshotChanged += viewModel.SetSnapshot;
     provider.RefreshAsync().GetAwaiter().GetResult();
-    Equal("Limits unavailable", viewModel.Text);
+    Equal("Лимиты недоступны", viewModel.Text);
 }
 
 static void AutomaticUpdates()
@@ -224,11 +230,11 @@ static void IndicatorStates()
     vm.SetCodexOnline(true);
     var snapshot = Sample(now, 15, now.AddMinutes(15));
     vm.SetSnapshot(snapshot);
-    Equal("15% · 15m", vm.Items[0].Text);
+    Equal("15% · 15 мин", vm.Items[0].Text);
     Equal("80%", vm.Items[1].Text);
     True(vm.Items[0].Color.ToString() != vm.Items[1].Color.ToString(), "Independent colors");
     vm.Expand(true);
-    True(vm.Text.Contains("Week") && vm.Text.Contains('('), "Temporary details");
+    True(vm.Text.Contains("Неделя") && vm.Text.Contains('('), "Temporary details");
     vm.Expand(false);
     settings.DisplayMode = DisplayMode.Rings;
     vm.UpdateSettings(settings);
@@ -238,7 +244,7 @@ static void IndicatorStates()
     vm.SetSnapshot(snapshot);
     True(!vm.Stale && vm.Items.Count == 2, "Stale state cleared");
     vm.Clear();
-    Equal("Limits unavailable", vm.Text);
+    Equal("Лимиты недоступны", vm.Text);
 }
 
 static void CustomSettings()
@@ -301,7 +307,7 @@ static void HistoryAndAlerts()
             Equal(1, Record(threshold).Count);
             Equal(0, Record(threshold).Count);
         }
-        True(Record(100).Single().Contains("restored"), "Recovery notification");
+        True(Record(100).Single().Contains("восстановлен"), "Recovery notification");
         settings.Notifications = false;
         Equal(0, Record(5).Count);
         var loaded = new UsageHistory(dir.FullName, new LocalLogger()).Read(now);

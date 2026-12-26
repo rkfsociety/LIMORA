@@ -43,7 +43,7 @@ internal static class Program
             {
                 var directory = System.IO.Path.GetDirectoryName(outputPath)!;
                 var display = (Controls.ComboBox)window.FindName("DisplayModeBox");
-                display.SelectedItem = DisplayMode.Rings;
+                display.SelectedValue = DisplayMode.Rings;
                 ((Controls.Button)window.FindName("StyleButton")).RaiseEvent(new RoutedEventArgs(Controls.Button.ClickEvent));
                 ((Controls.CheckBox)window.FindName("DefaultLimitsBox")).IsChecked = false;
                 window.UpdateLayout();
@@ -52,7 +52,7 @@ internal static class Program
                 var row = (Controls.DockPanel)rows.Children[0];
                 ((Controls.Button)row.Children[0]).RaiseEvent(new RoutedEventArgs(Controls.Button.ClickEvent));
                 var preview = (IndicatorPanel)window.FindName("Preview");
-                if (((OverlayViewModel)preview.DataContext).Items[0].Text != "Week  18%")
+                if (((OverlayViewModel)preview.DataContext).Items[0].Text != "Неделя  18%")
                     throw new InvalidOperationException("Moving a limit did not update the preview.");
                 RenderModes(System.IO.Path.Combine(directory, "modes.png"));
                 RenderHistory(System.IO.Path.Combine(directory, "history.png"));
@@ -103,14 +103,16 @@ internal static class Program
         dialog.SettingsSaved += value => saved = value;
         dialog.Loaded += (_, _) =>
         {
-            ((Controls.ComboBox)dialog.FindName("DisplayModeBox")).SelectedItem = DisplayMode.Adaptive;
+            ((Controls.ComboBox)dialog.FindName("DisplayModeBox")).SelectedValue = DisplayMode.Adaptive;
             ((Controls.RadioButton)dialog.FindName("LeftPositionRadio")).IsChecked = true;
+            ((Controls.TextBox)dialog.FindName("OffsetXBox")).Text = "1,5";
+            ((Controls.ComboBox)dialog.FindName("FormatBox")).SelectedValue = ResetFormat.Both;
             ((Controls.TextBox)dialog.FindName("WarningBox")).Text = "#FAB123";
             ((Controls.Button)dialog.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Controls.Button.ClickEvent));
             if (dialog.IsVisible) dialog.Close();
         };
         dialog.ShowDialog();
-        if (saved is not { DisplayMode: DisplayMode.Adaptive, WarningColor: "#FAB123", AutomaticPosition: false, Anchor: OverlayAnchor.BottomLeft, OffsetY: 0 } || original.DisplayMode != DisplayMode.Compact)
+        if (saved is not { DisplayMode: DisplayMode.Adaptive, ResetFormat: ResetFormat.Both, WarningColor: "#FAB123", AutomaticPosition: false, Anchor: OverlayAnchor.BottomLeft, OffsetX: 1.5, OffsetY: 0 } || original.DisplayMode != DisplayMode.Compact)
             throw new InvalidOperationException("Settings dialog failed to save a separate copy.");
     }
 
@@ -181,7 +183,7 @@ internal static class Program
                 new("5h", 82, now.AddHours(2), 300), new("Week", 18, now.AddDays(3), 10080)
             ], null, null, null, null, null, now));
             var row = new Controls.StackPanel { Orientation = Controls.Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 5) };
-            row.Children.Add(new Controls.TextBlock { Text = mode.ToString(), Width = 112, FontSize = 16,
+            row.Children.Add(new Controls.TextBlock { Text = mode.Title(), Width = 140, FontSize = 16,
                 Foreground = Media.Brushes.WhiteSmoke, VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(new IndicatorPanel { DataContext = vm });
             list.Children.Add(row);

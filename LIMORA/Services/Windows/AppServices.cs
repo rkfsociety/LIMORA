@@ -132,7 +132,7 @@ public sealed class AppServices : IDisposable
             if (_viewModel.Snapshot is not null) _viewModel.SetSnapshot(null);
             _viewModel.SetCodexOnline(false);
             if (state is null) _viewModel.Clear();
-            Tray?.SetStatus("Codex offline");
+            Tray?.SetStatus("Codex недоступен");
             _overlay.Hide();
             _ = _provider.SuspendAsync();
             return;
@@ -145,7 +145,7 @@ public sealed class AppServices : IDisposable
         if (becameVisible)
         {
             ConfigureShortcut();
-            Tray?.SetStatus("LIMORA · loading limits");
+            Tray?.SetStatus("LIMORA · Загрузка лимитов");
         }
         var profile = OverlayPositionCalculator.ProfileKey(
             System.Windows.Forms.Screen.FromRectangle(state.Bounds).DeviceName, state.Bounds.Size, state.Dpi);
@@ -262,7 +262,7 @@ public sealed class AppServices : IDisposable
     private void ConfigureShortcut()
     {
         if (!_overlay.SetShortcut(Settings.DetailShortcut && IsTargetVisible))
-            Tray?.ShowBalloonTip("LIMORA", "Could not configure Ctrl + Alt + L. Check for a shortcut conflict.");
+            Tray?.ShowBalloonTip("LIMORA", "Не удалось назначить Ctrl + Alt + L. Возможно, сочетание уже занято.");
     }
 
     private void ShowDetails()
@@ -310,8 +310,8 @@ public sealed class AppServices : IDisposable
             if (update is null)
             {
                 System.Windows.MessageBox.Show(
-                    $"LIMORA is up to date (v{_updateService.CurrentVersion.ToString(3)}).",
-                    "LIMORA updates", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+                    $"Установлена последняя версия LIMORA (v{_updateService.CurrentVersion.ToString(3)}).",
+                    "Обновления LIMORA", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
                 return;
             }
 
@@ -319,8 +319,8 @@ public sealed class AppServices : IDisposable
             if (executablePath is null || !string.Equals(Path.GetFileName(executablePath), "LIMORA.exe", StringComparison.OrdinalIgnoreCase))
             {
                 System.Windows.MessageBox.Show(
-                    "Updates can only be installed from the published LIMORA.exe application.",
-                    "LIMORA updates", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                    "Для установки обновлений запустите LIMORA.exe из официального релиза.",
+                    "Обновления LIMORA", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
                 return;
             }
 
@@ -328,13 +328,13 @@ public sealed class AppServices : IDisposable
             {
                 var sizeInMegabytes = Math.Ceiling(update.Size / (1024d * 1024d));
                 var answer = System.Windows.MessageBox.Show(
-                    $"LIMORA v{update.Version.ToString(3)} is available ({sizeInMegabytes:N0} MB). Download and install it now? LIMORA will restart when the download is verified.",
-                    "LIMORA update available", System.Windows.MessageBoxButton.YesNo,
+                    $"Доступна LIMORA v{update.Version.ToString(3)} ({sizeInMegabytes:N0} МБ). Скачать и установить обновление? После проверки файла LIMORA перезапустится.",
+                    "Доступно обновление LIMORA", System.Windows.MessageBoxButton.YesNo,
                     System.Windows.MessageBoxImage.Question, System.Windows.MessageBoxResult.No);
                 if (answer != System.Windows.MessageBoxResult.Yes) return;
             }
 
-            Tray?.ShowBalloonTip("LIMORA update", "Downloading and verifying the update. LIMORA will restart when it is ready.");
+            Tray?.ShowBalloonTip("Обновление LIMORA", "Загрузка и проверка обновления. После проверки LIMORA перезапустится.");
             var stagedPath = await _updateService.DownloadAndStageAsync(update, executablePath);
             _logger.Write("info", "update_download_verified", $"Verified LIMORA {update.Version.ToString(3)}.");
             if (_disposed || (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating)))
@@ -354,8 +354,8 @@ public sealed class AppServices : IDisposable
             _logger.Write("error", "update_failed", ex.GetType().Name);
             if (automatic) return;
             System.Windows.MessageBox.Show(
-                "LIMORA could not check or install the update. Check your internet connection, disk space, and write access to the LIMORA folder, then try again.",
-                "LIMORA update", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                "Не удалось проверить или установить обновление. Проверьте подключение к интернету, место на диске и права на запись в папку LIMORA.",
+                "Обновление LIMORA", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
         }
         finally { _updating = false; }
     }
@@ -482,7 +482,7 @@ public sealed class AppServices : IDisposable
     {
         if (_disposed) return;
 
-        // RPC responses can arrive after a short-lived window event reports Codex offline.
+        // RPC responses can arrive after a short-lived window event reports Codex недоступен.
         // Reconcile with the tracker's current state before publishing the snapshot.
         var currentState = _tracker.CurrentState;
         var codexOnline = currentState is { IsMinimized: false } &&
@@ -518,9 +518,9 @@ public sealed class AppServices : IDisposable
 
     private void RefreshTray()
     {
-        if (!IsTargetVisible) Tray?.SetStatus("Codex offline");
-        else if (_viewModel.Snapshot is not { } snapshot) Tray?.SetStatus("LIMORA · limits unavailable");
-        else if (_viewModel.Stale) Tray?.SetStatus($"LIMORA · stale · {snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}");
+        if (!IsTargetVisible) Tray?.SetStatus("Codex недоступен");
+        else if (_viewModel.Snapshot is not { } snapshot) Tray?.SetStatus("LIMORA · Лимиты недоступны");
+        else if (_viewModel.Stale) Tray?.SetStatus($"LIMORA · Данные устарели · {snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}");
         else Tray?.ShowLimits(Settings.SelectWindows(snapshot), Settings);
     }
 

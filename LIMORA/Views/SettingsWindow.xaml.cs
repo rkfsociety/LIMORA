@@ -35,8 +35,8 @@ public partial class SettingsWindow : Window
             new("Week", 18, now.AddDays(3), 10080) { Key = "codex/secondary/10080" }
         ], null, null, null, null, null, now);
         _preview.SetSnapshot(sample);
-        FormatBox.ItemsSource = Enum.GetValues<ResetFormat>();
-        FormatBox.SelectedItem = settings.ResetFormat;
+        FormatBox.ItemsSource = Enum.GetValues<ResetFormat>().Select(value => new { Value = value, Title = value.Title() });
+        FormatBox.SelectedValue = settings.ResetFormat;
         NormalBox.Text = settings.NormalColor;
         WarningBox.Text = settings.WarningColor;
         CriticalBox.Text = settings.CriticalColor;
@@ -54,7 +54,7 @@ public partial class SettingsWindow : Window
             var window = sample.Available.FirstOrDefault(w => w.Key == key);
             var box = new CheckBox
             {
-                Content = window?.Name ?? $"{key} (unavailable)",
+                Content = window?.DisplayName ?? $"{key} (недоступен)",
                 IsChecked = settings.LimitOrder.Count == 0 ? sample.Windows.Any(w => w.Key == key) : settings.LimitOrder.Contains(key),
                 ToolTip = key
             };
@@ -62,8 +62,8 @@ public partial class SettingsWindow : Window
         }
         RenderChoices();
         _manualOffsetsInitialized = !_settings.AutomaticPosition;
-        DisplayModeBox.ItemsSource = Enum.GetValues<DisplayMode>();
-        DisplayModeBox.SelectedItem = _settings.DisplayMode;
+        DisplayModeBox.ItemsSource = Enum.GetValues<DisplayMode>().Select(value => new { Value = value, Title = value.Title() });
+        DisplayModeBox.SelectedValue = _settings.DisplayMode;
         AutomaticPositionRadio.IsChecked = _settings.AutomaticPosition;
         LeftPositionRadio.IsChecked = !_settings.AutomaticPosition &&
                                       (_settings.Anchor == OverlayAnchor.BottomLeft ||
@@ -142,8 +142,8 @@ public partial class SettingsWindow : Window
         _settings.BackgroundOpacity = (int)OpacitySlider.Value;
         _settings.Radius = (int)RadiusSlider.Value;
         _settings.Spacing = (int)SpacingSlider.Value;
-        _settings.ResetFormat = (ResetFormat)FormatBox.SelectedItem;
-        _settings.DisplayMode = (DisplayMode)DisplayModeBox.SelectedItem;
+        _settings.ResetFormat = (ResetFormat)FormatBox.SelectedValue;
+        _settings.DisplayMode = (DisplayMode)DisplayModeBox.SelectedValue;
         _settings.ShowResetTime = ShowResetTimeBox.IsChecked == true;
         _settings.OverlayFontSize = OverlayFontSizeSlider.Value;
         if (int.TryParse(WarningThresholdBox.Text, out var warning)) _settings.WarningThreshold = warning;
@@ -199,29 +199,29 @@ public partial class SettingsWindow : Window
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        if (!double.TryParse(OffsetXBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var offsetX) ||
-            !double.TryParse(OffsetYBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var offsetY) ||
+        if (!double.TryParse(OffsetXBox.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var offsetX) ||
+            !double.TryParse(OffsetYBox.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var offsetY) ||
             !int.TryParse(RefreshIntervalBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var refresh) ||
             !int.TryParse(WarningThresholdBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var warning) ||
             !int.TryParse(CriticalThresholdBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var critical))
         {
-            StatusText.Text = "Enter valid numbers using a period for decimal values.";
+            StatusText.Text = "Введите числа. Дробную часть можно отделить запятой или точкой.";
             return;
         }
         if (!double.IsFinite(offsetX) || !double.IsFinite(offsetY))
         {
-            StatusText.Text = "Enter finite position offsets.";
+            StatusText.Text = "Укажите конечные значения смещения.";
             return;
         }
         if (refresh is < 30 or > 300 || warning is < 1 or > 99 || critical < 0 || critical >= warning)
         {
-            StatusText.Text = "Refresh must be 30–300 seconds; thresholds must be 0 ≤ critical < warning ≤ 99.";
+            StatusText.Text = "Интервал — от 30 до 300 секунд. Пороги — от 0 до 99 %. Критический порог должен быть ниже порога предупреждения.";
             return;
         }
 
         if (!UpdatePreview() || (LimitRows.IsEnabled && _settings.LimitOrder.Count == 0))
         {
-            StatusText.Text = "Use #RRGGBB colors and select at least one limit.";
+            StatusText.Text = "Укажите цвета в формате #RRGGBB и выберите хотя бы один лимит.";
             return;
         }
         _settings.AutoUpdate = UpdatesBox.IsChecked == true;

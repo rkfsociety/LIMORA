@@ -15,7 +15,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     private LimitSnapshot? _snapshot;
     private bool _codexOnline;
     private bool _calibrating;
-    private string _text = "Codex offline";
+    private string _text = "Codex недоступен";
     public LimitSnapshot? Snapshot => _snapshot;
     public bool Stale { get; private set; }
     public bool Expanded { get; private set; }
@@ -28,7 +28,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         percent <= settings.CriticalThreshold ? settings.CriticalColor :
         percent <= settings.WarningThreshold ? settings.WarningColor : settings.NormalColor;
 
-    private string _tooltip = "Waiting for Codex Desktop.";
+    private string _tooltip = "Ожидание запуска Codex Desktop.";
 
     public OverlayViewModel(AppSettings settings) => _settings = settings;
 
@@ -44,7 +44,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         if (_codexOnline == online) return;
         _codexOnline = online;
         if (_snapshot is null) Rebuild();
-        if (!online) Tooltip = "Codex Desktop is not available.";
+        if (!online) Tooltip = "Codex Desktop недоступен.";
     }
 
     public void SetSnapshot(LimitSnapshot? snapshot)
@@ -80,10 +80,10 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     {
         if (_snapshot is null || _snapshot.Windows.Count == 0)
         {
-            Text = _codexOnline ? "Limits unavailable" : "Codex offline";
+            Text = _codexOnline ? "Лимиты недоступны" : "Codex недоступен";
             Items = [new(Text, Brushes.Silver, 0, false, [])];
             OnPropertyChanged(nameof(Items));
-            Tooltip = _codexOnline ? "Codex is online, but rate-limit data is unavailable." : "Waiting for Codex Desktop.";
+            Tooltip = _codexOnline ? "Codex запущен, но данные о лимитах недоступны." : "Ожидание запуска Codex Desktop.";
             return;
         }
 
@@ -107,36 +107,36 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
                 };
                 value += $" · {time}";
             }
-            if (Expanded || _settings.LimitOrder.Count > 0) value = $"{w.Name}  {value}";
+            if (Expanded || _settings.LimitOrder.Count > 0) value = $"{w.DisplayName}  {value}";
             if (risk) value += " ⚡";
             var color = Stale ? Brushes.Silver : new SolidColorBrush(Parse(ColorFor(_settings, w.RemainingPercent)));
             // A 20 DIP ellipse with a 2.5 DIP stroke has a centreline length of 7π stroke widths.
             Items.Add(new(value, color, Items.Count == 0 ? 0 : _settings.Spacing, mode == DisplayMode.Rings,
                 [7 * Math.PI * w.RemainingPercent / 100, 24], mode == DisplayMode.Bars, w.RemainingPercent * .68));
         }
-        if (Stale) Items.Add(new($"stale · {_snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}", Brushes.Silver, 12, false, []));
+        if (Stale) Items.Add(new($"Данные устарели · {_snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}", Brushes.Silver, 12, false, []));
         Text = string.Join("  ·  ", Items.Select(i => i.Text));
         OnPropertyChanged(nameof(Items));
-        var plan = string.IsNullOrWhiteSpace(_snapshot.PlanType) ? "" : $"Plan: {_snapshot.PlanType}. ";
+        var plan = string.IsNullOrWhiteSpace(_snapshot.PlanType) ? "" : $"Тариф: {_snapshot.PlanType}. ";
         Tooltip = plan + string.Join("; ", windows.Select(window =>
-            $"{window.Name}: {window.RemainingPercent}% remaining" + (window.ResetsAt is { } reset ? $", resets at {FormatResetTime(reset, window.DurationMinutes)}" : "")));
+            $"{window.DisplayName}: осталось {window.RemainingPercent}%" + (window.ResetsAt is { } reset ? $", сброс в {FormatResetTime(reset, window.DurationMinutes)}" : "")));
         if (_snapshot.ResetCreditsAvailable is int credits)
-            Tooltip += $". Reset credits: {credits}.";
+            Tooltip += $". Доступно сбросов: {credits}.";
         if (_snapshot.OrdinaryUsageAllowed is false)
-            Tooltip += " The service reports that ordinary usage is currently blocked.";
+            Tooltip += " Обычный режим использования временно недоступен.";
         if (_snapshot.SpendControlReached is true)
-            Tooltip += " The service reports that a spend control has been reached.";
+            Tooltip += " Достигнут лимит расходов.";
         if (_snapshot.RateLimitReachedType is { } reached)
-            Tooltip += $" Rate-limit state: {reached}.";
+            Tooltip += $" Состояние лимита: {reached}.";
     }
 
     public static string FormatRemaining(DateTimeOffset resetAt, DateTimeOffset? now = null)
     {
         var remaining = resetAt - (now ?? DateTimeOffset.Now);
-        if (remaining <= TimeSpan.Zero) return "now";
-        if (remaining.TotalDays >= 1) return $"{(int)remaining.TotalDays}d {remaining.Hours}h";
-        if (remaining.TotalHours >= 1) return $"{(int)remaining.TotalHours}h {remaining.Minutes:D2}m";
-        return $"{Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))}m";
+        if (remaining <= TimeSpan.Zero) return "сейчас";
+        if (remaining.TotalDays >= 1) return $"{(int)remaining.TotalDays} д {remaining.Hours} ч";
+        if (remaining.TotalHours >= 1) return $"{(int)remaining.TotalHours} ч {remaining.Minutes:D2} мин";
+        return $"{Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} мин";
     }
 
     public static string FormatResetTime(DateTimeOffset resetAt, long? durationMinutes) =>

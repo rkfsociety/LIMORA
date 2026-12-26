@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using LIMORA.Models;
 using LIMORA.Services;
 using LIMORA.ViewModels;
 
@@ -37,7 +38,7 @@ public partial class HistoryWindow : Window
         _data = data;
         _now = now;
         var key = Limit.SelectedValue;
-        Limit.ItemsSource = data.DistinctBy(o => o.Key).ToList();
+        Limit.ItemsSource = data.DistinctBy(o => o.Key).Select(o => new { o.Key, Name = LimitWindow.LocalizeName(o.Name) }).ToList();
         Limit.SelectedValue = key;
         if (Limit.SelectedIndex < 0 && data.Count > 0) Limit.SelectedIndex = 0;
         Draw();
@@ -49,23 +50,23 @@ public partial class HistoryWindow : Window
         var points = _data.Where(o => o.Key == Limit.SelectedValue as string).OrderBy(o => o.At).ToArray();
         if (points.Length == 0)
         {
-            Summary.Text = "No observations for this period";
-            Estimate.Text = "Keep Codex visible to collect usage data.";
-            Footer.Text = "History stays on this device.";
+            Summary.Text = "За этот период данных нет";
+            Estimate.Text = "Оставьте окно Codex открытым для сбора данных.";
+            Footer.Text = "История хранится только на этом устройстве.";
             return;
         }
         var last = points[^1];
         var spent = points.Zip(points.Skip(1)).Where(pair => pair.First.Reset == pair.Second.Reset)
             .Sum(pair => Math.Max(0, pair.First.Remaining - pair.Second.Remaining));
-        var reset = last.Reset is { } at ? $"    ·    Reset {at.ToLocalTime():dd MMM HH:mm}" : "";
-        Summary.Text = $"{last.Remaining}% remaining    ·    {spent} percentage points used{reset}";
+        var reset = last.Reset is { } at ? $"    ·    Сброс {at.ToLocalTime():dd.MM HH:mm}" : "";
+        Summary.Text = $"Осталось {last.Remaining}%    ·    Израсходовано {spent} п. п.{reset}";
         var forecast = UsageHistory.Estimate(points, _now);
-        Estimate.Text = _now - last.At > TimeSpan.FromMinutes(10) ? "Waiting for recent samples." :
-            last.Remaining == 0 ? "Limit exhausted." :
-            forecast is null ? "Forecast needs two drops over at least 10 minutes of recent activity." :
-            $"{forecast.PointsPerHour:F1} points/h    ·    Estimated time left {OverlayViewModel.FormatRemaining(last.At + forecast.TimeLeft, _now)}" +
-            (forecast.AtRisk ? "    ·    May run out before reset" : "");
-        Footer.Text = $"Last sample {last.At.ToLocalTime():dd MMM HH:mm}   ·   Observed changes only. Gaps indicate resets or missing data.";
+        Estimate.Text = _now - last.At > TimeSpan.FromMinutes(10) ? "Ожидание свежих данных." :
+            last.Remaining == 0 ? "Лимит исчерпан." :
+            forecast is null ? "Для прогноза нужны минимум 10 минут наблюдений и два снижения остатка." :
+            $"{forecast.PointsPerHour:F1} п. п./ч    ·    Хватит примерно на {OverlayViewModel.FormatRemaining(last.At + forecast.TimeLeft, _now)}" +
+            (forecast.AtRisk ? "    ·    Лимит может закончиться до сброса" : "");
+        Footer.Text = $"Последние данные {last.At.ToLocalTime():dd.MM HH:mm}   ·   Разрывы на графике означают сброс лимита или пропуск данных.";
         var width = Chart.ActualWidth - 70;
         var height = Chart.ActualHeight - 44;
         if (width <= 0 || height <= 0) return;
@@ -83,7 +84,7 @@ public partial class HistoryWindow : Window
             var y = 10 + height * i / 4;
             Label($"{100 - 25 * i}%", 0, y - 9);
             Add(new Line { X2 = width, Stroke = Brushes.White, Opacity = .12 }, 46, y);
-            Label(start.AddHours(6 * Days * i).ToLocalTime().ToString(Days == 1 ? "HH:mm" : "dd MMM"),
+            Label(start.AddHours(6 * Days * i).ToLocalTime().ToString(Days == 1 ? "HH:mm" : "dd.MM"),
                 27 + width * i / 4, height + 20);
         }
         var geometry = new StreamGeometry();

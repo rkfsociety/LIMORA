@@ -177,8 +177,8 @@ public partial class App : System.Windows.Application
 
             logger.Write("error", "appdata_install_failed", ex.GetType().Name);
             System.Windows.MessageBox.Show(
-                $"LIMORA could not copy itself to {installDirectory}. This launch will continue from its current location.",
-                "LIMORA installation", MessageBoxButton.OK, MessageBoxImage.Warning);
+                $"Не удалось скопировать LIMORA в {installDirectory}. Приложение запустится из текущей папки.",
+                "Установка LIMORA", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
     }

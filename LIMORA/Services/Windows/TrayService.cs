@@ -23,20 +23,20 @@ public sealed class TrayService : IDisposable
     public TrayService(AppServices services)
     {
         _services = services;
-        _showOverlayItem = new Forms.ToolStripMenuItem("Show limits") { CheckOnClick = true };
+        _showOverlayItem = new Forms.ToolStripMenuItem("Показывать лимиты") { CheckOnClick = true };
         _showOverlayItem.Click += (_, _) => _services.ToggleOverlay();
 
-        var displayMenu = new Forms.ToolStripMenuItem("Display mode");
+        var displayMenu = new Forms.ToolStripMenuItem("Режим отображения");
         foreach (var mode in Enum.GetValues<DisplayMode>())
         {
-            var item = new Forms.ToolStripMenuItem(mode.ToString()) { CheckOnClick = true };
+            var item = new Forms.ToolStripMenuItem(mode.Title()) { CheckOnClick = true };
             item.Click += (_, _) => _services.SetDisplayMode(mode);
             _displayItems[mode] = item;
             displayMenu.DropDownItems.Add(item);
         }
 
-        var positionMenu = new Forms.ToolStripMenuItem("Position");
-        _automaticPositionItem = new Forms.ToolStripMenuItem("Automatic");
+        var positionMenu = new Forms.ToolStripMenuItem("Положение");
+        _automaticPositionItem = new Forms.ToolStripMenuItem("Автоматически");
         _automaticPositionItem.Click += (_, _) =>
         {
             _services.SetAutomaticPosition();
@@ -46,8 +46,8 @@ public sealed class TrayService : IDisposable
         positionMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
         foreach (var (anchor, label) in new[]
                  {
-                     (OverlayAnchor.BottomLeft, "Left"),
-                     (OverlayAnchor.BottomRight, "Right")
+                     (OverlayAnchor.BottomLeft, "Слева"),
+                     (OverlayAnchor.BottomRight, "Справа")
                  })
         {
             var item = new Forms.ToolStripMenuItem(label);
@@ -60,17 +60,17 @@ public sealed class TrayService : IDisposable
             positionMenu.DropDownItems.Add(item);
         }
 
-        _calibrateItem = new Forms.ToolStripMenuItem("Calibrate position");
+        _calibrateItem = new Forms.ToolStripMenuItem("Настроить положение");
         _calibrateItem.Click += (_, _) => _services.ToggleCalibration();
-        var refreshItem = new Forms.ToolStripMenuItem("Refresh now");
+        var refreshItem = new Forms.ToolStripMenuItem("Обновить лимиты");
         refreshItem.Click += (_, _) => _services.RefreshNow();
-        var settingsItem = new Forms.ToolStripMenuItem("Settings…");
+        var settingsItem = new Forms.ToolStripMenuItem("Настройки…");
         settingsItem.Click += (_, _) => _services.ShowSettings();
-        _checkForUpdatesItem = new Forms.ToolStripMenuItem("Check for updates");
+        _checkForUpdatesItem = new Forms.ToolStripMenuItem("Проверить обновления");
         _checkForUpdatesItem.Click += CheckForUpdates;
-        _startWithWindowsItem = new Forms.ToolStripMenuItem("Start with Windows") { CheckOnClick = true };
+        _startWithWindowsItem = new Forms.ToolStripMenuItem("Запускать вместе с Windows") { CheckOnClick = true };
         _startWithWindowsItem.Click += (_, _) => _services.SetStartWithWindows(_startWithWindowsItem.Checked);
-        var exitItem = new Forms.ToolStripMenuItem("Exit");
+        var exitItem = new Forms.ToolStripMenuItem("Выход");
         exitItem.Click += (_, _) => System.Windows.Application.Current.Shutdown();
 
         _menu = new Forms.ContextMenuStrip();
@@ -81,7 +81,7 @@ public sealed class TrayService : IDisposable
         _menu.Items.Add(positionMenu);
         _menu.Items.Add(_calibrateItem);
         _menu.Items.Add(refreshItem);
-        _menu.Items.Add("Usage history…", null, (_, _) => _services.ShowHistory());
+        _menu.Items.Add("История расхода…", null, (_, _) => _services.ShowHistory());
         _menu.Items.Add(settingsItem);
         _menu.Items.Add(_checkForUpdatesItem);
         _menu.Items.Add(_startWithWindowsItem);
@@ -99,7 +99,7 @@ public sealed class TrayService : IDisposable
         _icon = new Forms.NotifyIcon
         {
             Icon = new Icon(_iconStream),
-            Text = "LIMORA · Codex limits",
+            Text = "LIMORA · Лимиты Codex",
             ContextMenuStrip = _menu,
             Visible = true
         };
@@ -112,7 +112,7 @@ public sealed class TrayService : IDisposable
         _showOverlayItem.Checked = _services.Settings.ShowOverlay;
         _startWithWindowsItem.Checked = _services.Settings.StartWithWindows;
         _calibrateItem.Checked = _services.IsCalibrating;
-        _calibrateItem.Text = _services.IsCalibrating ? "Finish calibration" : "Calibrate position";
+        _calibrateItem.Text = _services.IsCalibrating ? "Завершить калибровку" : "Настроить положение";
         SyncPositionMenuState();
         foreach (var pair in _displayItems) pair.Value.Checked = pair.Key == _services.Settings.DisplayMode;
     }
@@ -143,7 +143,7 @@ public sealed class TrayService : IDisposable
 
     public void ShowLimits(IReadOnlyList<LimitWindow> windows, AppSettings settings)
     {
-        var text = string.Join(" · ", windows.Select(w => $"{w.Name} {w.RemainingPercent}%" +
+        var text = string.Join(" · ", windows.Select(w => $"{w.DisplayName} {w.RemainingPercent}%" +
             (w.ResetsAt is { } reset ? $" ↻ {OverlayViewModel.FormatResetTime(reset, w.DurationMinutes)}" : "")));
         _icon.Text = text.Length > 127 ? text[..126] + "…" : text;
         var min = windows.Min(w => w.RemainingPercent);
@@ -183,14 +183,14 @@ public sealed class TrayService : IDisposable
     private async void CheckForUpdates(object? sender, EventArgs e)
     {
         _checkForUpdatesItem.Enabled = false;
-        _checkForUpdatesItem.Text = "Checking for updates…";
+        _checkForUpdatesItem.Text = "Проверка обновлений…";
         try
         {
             await _services.CheckForUpdatesAsync();
         }
         finally
         {
-            _checkForUpdatesItem.Text = "Check for updates";
+            _checkForUpdatesItem.Text = "Проверить обновления";
             _checkForUpdatesItem.Enabled = true;
         }
     }

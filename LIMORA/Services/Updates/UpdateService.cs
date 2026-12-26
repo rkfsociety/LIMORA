@@ -111,7 +111,7 @@ public sealed class UpdateService : IDisposable
     public void StartInstallAfterExit(string stagedPath, string executablePath, int processId)
     {
         var scriptPath = Path.Combine(Path.GetTempPath(), $"LIMORA-update-{Guid.NewGuid():N}.ps1");
-        File.WriteAllText(scriptPath, UpdaterScript);
+        File.WriteAllText(scriptPath, UpdaterScript, System.Text.Encoding.UTF8);
 
         var powershellPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System),
@@ -176,8 +176,8 @@ public sealed class UpdateService : IDisposable
         catch {
             Add-Type -AssemblyName PresentationFramework
             [System.Windows.MessageBox]::Show(
-                "LIMORA downloaded the update but could not install it. The verified update is still available at:`n$StagedPath`n`n$($_.Exception.Message)",
-                'LIMORA update', 'OK', 'Error') | Out-Null
+                "Не удалось установить обновление LIMORA. Проверенный файл сохранён по пути:`n$StagedPath`n`n$($_.Exception.Message)",
+                'Обновление LIMORA', 'OK', 'Error') | Out-Null
             if (Test-Path -LiteralPath $ExecutablePath) { Start-Process -FilePath $ExecutablePath }
         }
         finally {
