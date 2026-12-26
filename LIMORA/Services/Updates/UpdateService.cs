@@ -169,7 +169,19 @@ public sealed class UpdateService : IDisposable
             }
             Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
             $backup = "$StagedPath.bak"
-            [System.IO.File]::Replace($StagedPath, $ExecutablePath, $backup)
+            # Windows may still hold an image or scan handle after process exit.
+            for ($attempt = 0; ; $attempt++) {
+                try {
+                    [System.IO.File]::Replace($StagedPath, $ExecutablePath, $backup)
+                    break
+                }
+                catch {
+                    $errorCode = $_.Exception.GetBaseException().HResult -band 0xffff
+                    # ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION only.
+                    if ($errorCode -notin 32, 33 -or $attempt -ge 20) { throw }
+                    Start-Sleep -Milliseconds 500
+                }
+            }
             Remove-Item -LiteralPath $backup -Force -ErrorAction Continue
             Start-Process -FilePath $ExecutablePath
         }
