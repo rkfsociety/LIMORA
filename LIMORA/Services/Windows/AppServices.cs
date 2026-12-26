@@ -40,7 +40,7 @@ public sealed class AppServices : IDisposable
     private bool _editing;
     private readonly UsageHistory _history;
     private readonly DispatcherTimer _details = new() { Interval = TimeSpan.FromSeconds(8) };
-    private readonly DispatcherTimer _updates = new() { Interval = TimeSpan.FromMinutes(15) };
+    private readonly DispatcherTimer _updates = new() { Interval = TimeSpan.FromMinutes(1) };
     private string? _profile;
     private HistoryWindow? _historyWindow;
 
@@ -293,8 +293,9 @@ public sealed class AppServices : IDisposable
 
     public async Task CheckForUpdatesAsync(bool automatic = false)
     {
-        if (_updating || _disposed || (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating ||
-            !string.Equals(Environment.ProcessPath, Path.Combine(_settingsService.DirectoryPath, "LIMORA.exe"), StringComparison.OrdinalIgnoreCase)))) return;
+        var installed = string.Equals(Environment.ProcessPath, Path.Combine(_settingsService.DirectoryPath, "LIMORA.exe"),
+            StringComparison.OrdinalIgnoreCase);
+        if (_updating || _disposed || (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating || !installed))) return;
         _updating = true;
         try
         {
@@ -305,7 +306,12 @@ public sealed class AppServices : IDisposable
                 File.WriteAllText(marker, "retry");
             }
             var update = await _updateService.FindAvailableUpdateAsync();
-            if (_disposed || (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating))) return;
+            if (_disposed) return;
+            if (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating))
+            {
+                File.Delete(marker);
+                return;
+            }
             if (automatic && update is null)
             {
                 File.WriteAllText(marker, string.Empty);
@@ -343,12 +349,15 @@ public sealed class AppServices : IDisposable
             _logger.Write("info", "update_download_verified", $"Verified LIMORA {update.Version.ToString(3)}.");
             if (_disposed || (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating)))
             {
-                File.Delete(stagedPath);
+                // Keep the download for revalidation after the dialog or calibration ends.
+                if (!Settings.AutoUpdate) File.Delete(stagedPath);
+                if (!_disposed) File.Delete(marker);
                 return;
             }
             // Avoid an install loop if the helper restarts the previous version.
-            if (automatic) File.WriteAllText(marker, string.Empty);
-            _updateService.StartInstallAfterExit(stagedPath, executablePath, Environment.ProcessId);
+            var retryOnLock = installed && Settings.AutoUpdate;
+            if (retryOnLock) File.WriteAllText(marker, "install");
+            _updateService.StartInstallAfterExit(stagedPath, executablePath, Environment.ProcessId, retryOnLock);
             _logger.Write("info", "update_install_started", $"Installing LIMORA {update.Version.ToString(3)} after shutdown.");
             System.Windows.Application.Current.Shutdown();
         }
@@ -384,6 +393,7 @@ public sealed class AppServices : IDisposable
     public void EndCalibration()
     {
         IsCalibrating = false;
+        _ = CheckForUpdatesAsync(automatic: true);
         _viewModel.IsCalibrating = false;
         _overlay.SetCalibration(false);
         _tracker.SetClickThrough(enabled: true);
@@ -435,6 +445,7 @@ public sealed class AppServices : IDisposable
         };
         dialog.ShowDialog();
         _editing = false;
+        _ = CheckForUpdatesAsync(automatic: true);
         if ((Settings.ShowOverlay || IsCalibrating || _viewModel.Expanded) && IsTargetVisible)
         {
             _overlay.Show();
@@ -448,8 +459,6 @@ public sealed class AppServices : IDisposable
         RememberPosition();
         SaveSettings();
         ConfigureShortcut();
-        if (settings.AutoUpdate && !_updates.IsEnabled)
-            _overlay.Dispatcher.BeginInvoke(() => _ = CheckForUpdatesAsync(automatic: true));
         _updates.IsEnabled = settings.AutoUpdate;
         RefreshTray();
         _viewModel.UpdateSettings(Settings);

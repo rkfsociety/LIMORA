@@ -33,27 +33,96 @@
       <Setter Property="CaretBrush" Value="#FFF5F6F8"/>
     </Style>
 
-    <Style TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#FFE7E9ED"/>
+    <Style x:Key="SliderRail" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton">
+            <Grid Background="Transparent">
+              <Border Height="4" Background="{TemplateBinding Background}" CornerRadius="2"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="Slider">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Slider">
+            <Grid Height="20">
+              <Track x:Name="PART_Track">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource SliderRail}" Background="#79E6CD"/>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb Width="14">
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Ellipse Fill="#E7FFF9" Height="14"/>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource SliderRail}" Background="#525866"/>
+                </Track.IncreaseRepeatButton>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
 
     <Style TargetType="CheckBox">
-      <Setter Property="ContentTemplate">
+      <Setter Property="Margin" Value="0,4"/>
+      <Setter Property="Template">
         <Setter.Value>
-          <DataTemplate>
-            <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
-          </DataTemplate>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid Background="Transparent" MinHeight="20">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border x:Name="Track" Background="#464C58" CornerRadius="9" Width="32" Height="18" HorizontalAlignment="Left">
+                <Ellipse x:Name="Knob" Fill="#E6EAF2" Width="12" Height="12" Margin="3" HorizontalAlignment="Left"/>
+              </Border>
+              <TextBlock Grid.Column="1" Foreground="#E7E9ED" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="#79E6CD"/>
+                <Setter TargetName="Knob" Property="Fill" Value="#17382F"/>
+                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Track" Property="Opacity" Value="0.8"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.55"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
         </Setter.Value>
       </Setter>
-      <Setter Property="Foreground" Value="#FFE7E9ED"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="Margin" Value="0,5,0,5"/>
-      <Setter Property="Padding" Value="4,2"/>
-      <Style.Triggers>
-        <Trigger Property="IsEnabled" Value="False">
-          <Setter Property="Foreground" Value="#FF9A9EA8"/>
-        </Trigger>
-      </Style.Triggers>
+    </Style>
+
+    <Style TargetType="RadioButton">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Option" CornerRadius="6" Padding="8,5" Background="#292C33">
+              <TextBlock x:Name="Label" Foreground="#E7E9ED" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Option" Property="Background" Value="#393E48"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Option" Property="Background" Value="#23433F"/>
+                <Setter TargetName="Label" Property="Foreground" Value="#91F3DA"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
 
     <Style TargetType="Button">
@@ -92,6 +161,19 @@
       </Setter>
     </Style>
 
+    <Style x:Key="PageButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Opacity" Value="1"/>
+          <Setter Property="Background" Value="#23433F"/>
+          <Setter Property="Foreground" Value="#91F3DA"/>
+          <Setter Property="BorderBrush" Value="#38645B"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+
     <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="#FF315FA8"/>
       <Setter Property="BorderBrush" Value="#FF5D8DD7"/>
@@ -103,13 +185,14 @@
     </Style>
 
     <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontSize" Value="16"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Foreground" Value="#FFF1F2F4"/>
-      <Setter Property="Margin" Value="0,0,0,12"/>
+      <Setter Property="Margin" Value="0,0,0,10"/>
     </Style>
 
     <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Foreground" Value="#FFD0D3DA"/>
       <Setter Property="Margin" Value="0,0,16,0"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
@@ -127,15 +210,15 @@
     </Grid.RowDefinitions>
 
     <DockPanel>
-      <TextBlock Text="LIMORA" FontSize="23" FontWeight="SemiBold"/>
+      <TextBlock Text="Настройки" FontSize="24" FontWeight="SemiBold"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button x:Name="GeneralButton" Content="Основные" Click="OnGeneral" Margin="0,0,8,0"/>
-        <Button x:Name="StyleButton" Content="Оформление и лимиты" Click="OnStyle"/>
+        <Button Style="{StaticResource PageButton}" x:Name="GeneralButton" Content="Основные" Click="OnGeneral" Margin="0,0,8,0"/>
+        <Button Style="{StaticResource PageButton}" x:Name="StyleButton" Content="Оформление и лимиты" Click="OnStyle"/>
       </StackPanel>
     </DockPanel>
-    <Border Grid.Row="1" Background="#101115" CornerRadius="8" Margin="0,12" Padding="12,4">
+    <Border Grid.Row="1" Background="#101115" CornerRadius="10" Margin="0,12" Padding="12,4">
       <DockPanel>
-        <TextBlock Text="Предпросмотр" Foreground="{StaticResource MutedTextBrush}"/>
+        <TextBlock Text="Предпросмотр оверлея" Foreground="{StaticResource MutedTextBrush}"/>
         <Viewbox Height="54" StretchDirection="DownOnly">
           <local:IndicatorPanel x:Name="Preview"/>
         </Viewbox>
@@ -150,7 +233,7 @@
 
       <StackPanel Grid.Column="0" Margin="0,0,8,0">
         <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
-                BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,12">
+                BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0,0,0,12">
           <StackPanel>
             <TextBlock Text="Отображение" Style="{StaticResource SectionTitleStyle}"/>
             <Grid>
@@ -175,22 +258,25 @@
         </Border>
 
         <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
-                BorderThickness="1" CornerRadius="8" Padding="18" Margin="0">
+                BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0">
           <StackPanel>
-            <TextBlock Text="Положение" Style="{StaticResource SectionTitleStyle}"/>
-            <RadioButton x:Name="AutomaticPositionRadio" GroupName="OverlayPosition" Content="Автоматически у поля ввода" Margin="0,0,0,5"/>
-            <RadioButton x:Name="LeftPositionRadio" GroupName="OverlayPosition" Content="Слева от поля ввода" Margin="0,0,0,5"/>
-            <RadioButton x:Name="RightPositionRadio" GroupName="OverlayPosition" Content="Справа от поля ввода" Margin="0,0,0,8"/>
-            <Grid Margin="0,10,0,0">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <TextBlock Text="Смещение по X (DIP)" Style="{StaticResource FieldLabelStyle}"/>
-              <TextBox x:Name="OffsetXBox" Grid.Column="1"/>
-            </Grid>
-            <Grid Margin="0,8,0,0">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <TextBlock Text="Смещение по Y (DIP)" Style="{StaticResource FieldLabelStyle}"/>
-              <TextBox x:Name="OffsetYBox" Grid.Column="1"/>
-            </Grid>
+            <TextBlock Text="Положение у поля ввода" Style="{StaticResource SectionTitleStyle}"/>
+            <UniformGrid Columns="3">
+              <RadioButton x:Name="AutomaticPositionRadio" GroupName="OverlayPosition" Content="Авто"/>
+              <RadioButton x:Name="LeftPositionRadio" GroupName="OverlayPosition" Content="Слева" Margin="5,0"/>
+              <RadioButton x:Name="RightPositionRadio" GroupName="OverlayPosition" Content="Справа"/>
+            </UniformGrid>
+            <TextBlock Text="Смещение (DIP)" Margin="0,10,0,6" Foreground="{StaticResource MutedTextBrush}"/>
+            <UniformGrid Columns="2">
+              <DockPanel Margin="0,0,10,0">
+                <TextBlock Text="X" Width="22"/>
+                <TextBox x:Name="OffsetXBox" AutomationProperties.Name="Смещение по X"/>
+              </DockPanel>
+              <DockPanel>
+                <TextBlock Text="Y" Width="22"/>
+                <TextBox x:Name="OffsetYBox" AutomationProperties.Name="Смещение по Y"/>
+              </DockPanel>
+            </UniformGrid>
             <TextBlock Text="Калибровка в меню трея сохраняется для каждого монитора и размера окна."
                        Foreground="{StaticResource MutedTextBrush}" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"/>
           </StackPanel>
@@ -199,12 +285,12 @@
 
       <StackPanel Grid.Column="1" Margin="8,0,0,0">
         <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
-                BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,12">
+                BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0,0,0,12">
           <StackPanel>
             <TextBlock Text="Лимиты" Style="{StaticResource SectionTitleStyle}"/>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <TextBlock Text="Интервал (30–300 с)" Style="{StaticResource FieldLabelStyle}"/>
+              <TextBlock Text="Опрос лимитов (30–300 с)" Style="{StaticResource FieldLabelStyle}"/>
               <TextBox x:Name="RefreshIntervalBox" Grid.Column="1"/>
             </Grid>
             <Grid Margin="0,8,0,0">
@@ -221,14 +307,16 @@
         </Border>
 
         <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
-                BorderThickness="1" CornerRadius="8" Padding="18" Margin="0">
+                BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0">
           <StackPanel>
-            <TextBlock Text="Запуск и уведомления" Style="{StaticResource SectionTitleStyle}"/>
+            <TextBlock Text="Запуск и фоновые задачи" Style="{StaticResource SectionTitleStyle}"/>
             <CheckBox x:Name="StartWithWindowsBox" Content="Отслеживать Codex при входе в Windows"/>
             <CheckBox x:Name="AdaptiveBox" Content="Учитывать активность и сбросы при опросе"/>
             <CheckBox x:Name="AlertsBox" Content="Уведомлять о расходе и восстановлении лимитов"/>
             <CheckBox x:Name="ShortcutBox" Content="Ctrl + Alt + L — подробности на 8 секунд"/>
-            <CheckBox x:Name="UpdatesBox" Content="Автообновление с перезапуском LIMORA"/>
+            <CheckBox x:Name="UpdatesBox" Content="Автообновление с перезапуском"/>
+            <TextBlock Text="Проверять новые версии каждые 5 минут" Margin="42,0,0,0" FontSize="12"
+                       TextWrapping="Wrap" Foreground="{StaticResource MutedTextBrush}"/>
           </StackPanel>
         </Border>
       </StackPanel>
@@ -239,7 +327,7 @@
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
-                BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,8,0">
+                BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0,0,8,0">
           <StackPanel>
             <TextBlock Text="Оформление" Style="{StaticResource SectionTitleStyle}"/>
             <DockPanel Margin="0,0,0,16">
@@ -268,7 +356,7 @@
           </StackPanel>
         </Border>
         <Border Grid.Column="1" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
-                BorderThickness="1" CornerRadius="8" Padding="18" Margin="8,0,0,0">
+                BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="8,0,0,0">
           <StackPanel>
             <TextBlock Text="Видимые лимиты" Style="{StaticResource SectionTitleStyle}"/>
             <CheckBox x:Name="DefaultLimitsBox" Content="Выбирать доступные лимиты автоматически"/>
@@ -279,7 +367,7 @@
         </Border>
       </Grid>
     </ScrollViewer>
-    <TextBlock x:Name="StatusText" Grid.Row="3" Foreground="#FFFF8F86" Margin="0,10,0,8" TextWrapping="Wrap"/>
+    <TextBlock x:Name="StatusText" Grid.Row="3" Foreground="#FFFF8F86" Margin="0,4,0,0" TextWrapping="Wrap"/>
     <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
       <Button Content="Отмена" Width="120" Margin="0,0,10,0" Click="OnCancel"/>
       <Button x:Name="SaveButton" Content="Сохранить" Width="120" IsDefault="True" Style="{StaticResource PrimaryButtonStyle}" Click="OnSave"/>

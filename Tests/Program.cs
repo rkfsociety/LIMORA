@@ -22,6 +22,7 @@ var tests = new (string Name, Action Run)[]
     ("unavailable snapshot is restored when Codex returns online", RestoresOnlineStateAfterUnavailableSnapshot),
     ("missing Codex CLI reports unavailable limits", MissingCodexCliReportsUnavailable),
     ("respects automatic update preferences and retry intervals", AutomaticUpdates),
+    ("reuses only verified update downloads", CachedUpdate),
     ("round-trips settings", RoundTripsSettings),
     ("applies overlay font size settings", AppliesOverlayFontSizeSettings),
     ("renders per-limit colors, details and stale recovery", IndicatorStates),
@@ -143,13 +144,49 @@ static void AutomaticUpdates()
         True(UpdateService.IsCheckDue(path, DateTime.UtcNow), "First check");
         File.WriteAllText(path, "retry");
         var attempt = File.GetLastWriteTimeUtc(path);
-        True(!UpdateService.IsCheckDue(path, attempt.AddMinutes(59)), "Throttle failed attempts");
-        True(UpdateService.IsCheckDue(path, attempt.AddHours(1)), "Retry after one hour");
+        True(!UpdateService.IsCheckDue(path, attempt.AddMinutes(15).AddTicks(-1)), "Throttle failed attempts");
+        True(UpdateService.IsCheckDue(path, attempt.AddMinutes(15)), "Retry after fifteen minutes");
+        File.WriteAllText(path, "locked");
+        var locked = File.GetLastWriteTimeUtc(path);
+        True(!UpdateService.IsCheckDue(path, locked.AddMinutes(59)), "Throttle locked file");
+        True(UpdateService.IsCheckDue(path, locked.AddHours(1)), "Retry locked file");
+        File.WriteAllText(path, "install");
+        var install = File.GetLastWriteTimeUtc(path);
+        True(!UpdateService.IsCheckDue(path, install.AddMinutes(59)), "Avoid install loop");
+        True(UpdateService.IsCheckDue(path, install.AddHours(1)), "Resume checks after install");
         File.WriteAllText(path, string.Empty);
         var success = File.GetLastWriteTimeUtc(path);
-        True(!UpdateService.IsCheckDue(path, success.AddHours(23)), "Throttle successful checks");
-        True(UpdateService.IsCheckDue(path, success.AddDays(1)), "Daily check");
+        True(!UpdateService.IsCheckDue(path, success.AddMinutes(5).AddTicks(-1)), "Throttle successful checks");
+        True(UpdateService.IsCheckDue(path, success.AddMinutes(5)), "Background check");
         True(UpdateService.IsCheckDue(path, success.AddMinutes(-1)), "Clock moved backwards");
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void CachedUpdate()
+{
+    using var service = new UpdateService();
+    var dir = Directory.CreateTempSubdirectory("limora-cache-");
+    try
+    {
+        var executable = Path.Combine(dir.FullName, "LIMORA.exe");
+        var path = Path.Combine(dir.FullName, ".LIMORA-update-pending.exe");
+        byte[] content = [1, 2, 3];
+        File.WriteAllBytes(path, content);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content));
+        // A file URI prevents network access and makes a download attempt observable.
+        var update = new AvailableUpdate(new Version(1, 2, 3), new Uri("file:///unused"), hash, content.Length);
+        Equal(path, service.DownloadAndStageAsync(update, executable).GetAwaiter().GetResult());
+        File.WriteAllBytes(path, [3, 2, 1]);
+        try
+        {
+            service.DownloadAndStageAsync(update, executable).GetAwaiter().GetResult();
+            throw new Exception("Corrupt cache was accepted");
+        }
+        catch (NotSupportedException)
+        {
+            True(!File.Exists(path), "Discard unverified bytes before downloading again");
+        }
     }
     finally { dir.Delete(recursive: true); }
 }

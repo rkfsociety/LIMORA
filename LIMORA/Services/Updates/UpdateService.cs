@@ -28,8 +28,12 @@ public sealed class UpdateService : IDisposable
     {
         if (!File.Exists(marker)) return true;
         var elapsed = utcNow - File.GetLastWriteTimeUtc(marker);
-        // Empty markers from earlier versions represent daily checks.
-        var interval = File.ReadAllText(marker) == "retry" ? TimeSpan.FromHours(1) : TimeSpan.FromDays(1);
+        var interval = File.ReadAllText(marker) switch
+        {
+            "install" or "locked" => TimeSpan.FromHours(1),
+            "retry" => TimeSpan.FromMinutes(15),
+            _ => TimeSpan.FromMinutes(5)
+        };
         return elapsed < TimeSpan.Zero || elapsed >= interval;
     }
 
@@ -74,7 +78,17 @@ public sealed class UpdateService : IDisposable
     {
         var executableDirectory = Path.GetDirectoryName(executablePath)
             ?? throw new InvalidOperationException("Could not locate the LIMORA installation directory.");
-        var stagedPath = Path.Combine(executableDirectory, $".LIMORA-update-{Guid.NewGuid():N}.exe");
+        var stagedPath = Path.Combine(executableDirectory, ".LIMORA-update-pending.exe");
+        if (File.Exists(stagedPath))
+        {
+            await using (var cached = File.OpenRead(stagedPath))
+            {
+                if (cached.Length == update.Size && CryptographicOperations.FixedTimeEquals(
+                        await SHA256.HashDataAsync(cached), Convert.FromHexString(update.Sha256)))
+                    return stagedPath;
+            }
+            File.Delete(stagedPath);
+        }
 
         try
         {
@@ -108,7 +122,7 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    public void StartInstallAfterExit(string stagedPath, string executablePath, int processId)
+    public void StartInstallAfterExit(string stagedPath, string executablePath, int processId, bool retryOnLock = false)
     {
         var scriptPath = Path.Combine(Path.GetTempPath(), $"LIMORA-update-{Guid.NewGuid():N}.ps1");
         File.WriteAllText(scriptPath, UpdaterScript, System.Text.Encoding.UTF8);
@@ -131,6 +145,7 @@ public sealed class UpdateService : IDisposable
         startInfo.ArgumentList.Add(processId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add(executablePath);
         startInfo.ArgumentList.Add(stagedPath);
+        if (retryOnLock) startInfo.ArgumentList.Add("-RetryOnLock");
 
         try
         {
@@ -155,19 +170,21 @@ public sealed class UpdateService : IDisposable
     }
 
     private const string UpdaterScript = """
-        param([int]$ProcessId, [string]$ExecutablePath, [string]$StagedPath)
+        param([int]$ProcessId, [string]$ExecutablePath, [string]$StagedPath, [switch]$RetryOnLock)
         $ErrorActionPreference = 'Stop'
+        $gate = $null
+        $marker = Join-Path (Split-Path -Parent $ExecutablePath) 'last-update-check'
         try {
-            $watchers = Get-CimInstance -ClassName Win32_Process -Filter "Name = 'LIMORA.exe'" |
-                Where-Object {
-                    $_.ProcessId -ne $ProcessId -and
-                    $_.ExecutablePath -ieq $ExecutablePath -and
-                    $_.CommandLine -match '(?:^|\s)--watcher(?:\s|$)'
-                }
-            foreach ($watcher in $watchers) {
-                Stop-Process -Id $watcher.ProcessId -Force -PassThru | Wait-Process
-            }
-            Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
+            $gate = [Threading.EventWaitHandle]::new($true, 'ManualReset', 'Local\LIMORA-Installing')
+            # Both watcher entry points exit on their next tick. Wait for the image to be unmapped.
+            $deadline = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $running = @(Get-Process -Name LIMORA -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Id -eq $ProcessId -or $_.Path -ieq $ExecutablePath })
+                if (!$running.Count) { break }
+                if ($deadline.Elapsed.TotalSeconds -ge 10) { throw [TimeoutException]::new('LIMORA не завершила работу.') }
+                Start-Sleep -Milliseconds 200
+            } while ($true)
             $backup = "$StagedPath.bak"
             # Windows may still hold an image or scan handle after process exit.
             for ($attempt = 0; ; $attempt++) {
@@ -183,16 +200,27 @@ public sealed class UpdateService : IDisposable
                 }
             }
             Remove-Item -LiteralPath $backup -Force -ErrorAction Continue
-            Start-Process -FilePath $ExecutablePath
+            if ($RetryOnLock) { [IO.File]::WriteAllText($marker, '') }
         }
         catch {
-            Add-Type -AssemblyName PresentationFramework
-            [System.Windows.MessageBox]::Show(
-                "Не удалось установить обновление LIMORA. Проверенный файл сохранён по пути:`n$StagedPath`n`n$($_.Exception.Message)",
-                'Обновление LIMORA', 'OK', 'Error') | Out-Null
-            if (Test-Path -LiteralPath $ExecutablePath) { Start-Process -FilePath $ExecutablePath }
+            $code = $_.Exception.GetBaseException().HResult -band 0xffff
+            $locked = $code -in 32, 33 -or $_.Exception -is [TimeoutException]
+            if ($RetryOnLock -and $locked) {
+                [IO.File]::WriteAllText($marker, 'locked')
+            }
+            else {
+                Add-Type -AssemblyName PresentationFramework
+                $message = if ($locked) {
+                    'Windows удерживает файл LIMORA. Повторите проверку обновлений позже. Загрузка сохранена.'
+                } else {
+                    "Не удалось установить обновление LIMORA.`n$($_.Exception.Message)"
+                }
+                [System.Windows.MessageBox]::Show($message, 'Обновление LIMORA', 'OK', 'Error') | Out-Null
+            }
         }
         finally {
+            if ($gate) { $gate.Dispose() }
+            if (Test-Path -LiteralPath $ExecutablePath) { Start-Process -FilePath $ExecutablePath }
             Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
         }
         """;

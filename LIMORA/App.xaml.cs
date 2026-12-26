@@ -28,9 +28,22 @@ public partial class App : System.Windows.Application
     private bool _ownsWatcherMutex;
     private bool _launchRequestedForCodexSession;
 
+    // The installer holds this event until the executable has been replaced.
+    private static bool IsInstalling()
+    {
+        if (!EventWaitHandle.TryOpenExisting(@"Local\LIMORA-Installing", out var signal)) return false;
+        signal.Dispose();
+        return true;
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (IsInstalling())
+        {
+            Shutdown();
+            return;
+        }
         var logger = new LocalLogger();
         if (e.Args.Contains(WatcherArgument, StringComparer.OrdinalIgnoreCase) ||
             e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase))
@@ -273,6 +286,11 @@ public partial class App : System.Windows.Application
 
     private void EnsureCodexSession(LocalLogger logger)
     {
+        if (IsInstalling())
+        {
+            Shutdown();
+            return;
+        }
         if (_watcherTracker?.CurrentState is null)
         {
             _launchRequestedForCodexSession = false;
