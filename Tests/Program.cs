@@ -26,6 +26,7 @@ var tests = new (string Name, Action Run)[]
     ("restores custom ordering and monitor profiles", CustomSettings),
     ("predicts only from consistent recent observations", Forecasts),
     ("persists observations and sends alerts once", HistoryAndAlerts),
+    ("reads history before and after a locked day", LockedHistoryDay),
     ("adjusts polling for inactivity and reset", RefreshCadence),
     ("positions relative to the Codex window", PositionsRelativeToWindow),
     ("positions above the detected composer", PositionsByComposer),
@@ -282,6 +283,31 @@ static void HistoryAndAlerts()
         var loaded = new UsageHistory(dir.FullName, new LocalLogger()).Read(now);
         Equal(7, loaded.Count(o => o.Key == "5h"));
         Equal(5, loaded.Last(o => o.Key == "5h").Remaining);
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void LockedHistoryDay()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-tests-");
+    try
+    {
+        var history = new UsageHistory(dir.FullName, new LocalLogger());
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        for (int i = 0; i < 3; i++)
+        {
+            var sample = new Observation(start.AddDays(i), "5h", "5h", 90 - i, null);
+            File.WriteAllText(Path.Combine(dir.FullName, $"2026-01-0{i + 1}.jsonl"), JsonSerializer.Serialize(sample));
+        }
+
+        using (File.Open(Path.Combine(dir.FullName, "2026-01-02.jsonl"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var loaded = history.Read(start);
+            Equal(2, loaded.Count);
+            Equal(start, loaded[0].At);
+            Equal(start.AddDays(2), loaded[1].At);
+        }
+        Equal(3, history.Read(start).Count);
     }
     finally { dir.Delete(recursive: true); }
 }

@@ -110,12 +110,24 @@ public sealed class UsageHistory(string directory, LocalLogger logger)
     public List<Observation> Read(DateTimeOffset from)
     {
         List<Observation> results = [];
+        string[] paths;
         try
         {
             if (!Directory.Exists(directory)) return results;
-            foreach (var path in Directory.EnumerateFiles(directory, "*.jsonl").Order())
+            paths = Directory.GetFiles(directory, "*.jsonl");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.Write("warning", "history_read_failed", ex.GetType().Name);
+            return results;
+        }
+
+        var firstDay = DateOnly.FromDateTime(from.UtcDateTime);
+        foreach (var path in paths.Order())
+        {
+            if (!TryDay(path, out var day) || day < firstDay) continue;
+            try
             {
-                if (!TryDay(path, out var day) || day < DateOnly.FromDateTime(from.UtcDateTime)) continue;
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 using var reader = new StreamReader(stream);
                 while (reader.ReadLine() is { } line)
@@ -128,10 +140,10 @@ public sealed class UsageHistory(string directory, LocalLogger logger)
                     catch (JsonException) { logger.Write("warning", "history_invalid_record", "Skipped damaged usage sample."); }
                 }
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger.Write("warning", "history_read_failed", ex.GetType().Name);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.Write("warning", "history_read_failed", $"{Path.GetFileName(path)}: {ex.GetType().Name}");
+            }
         }
         return results;
     }
