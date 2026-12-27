@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using LIMORA.Models;
 using LIMORA.Services;
 using LIMORA.ViewModels;
@@ -20,6 +22,7 @@ public partial class HistoryWindow : Window
     {
         InitializeComponent();
         _history = history;
+        SourceInitialized += (_, _) => ApplyTitleBarTheme();
         Loaded += (_, _) => Reload();
         Range.SelectionChanged += (_, _) => Reload();
         Limit.SelectionChanged += (_, _) => Draw();
@@ -50,6 +53,7 @@ public partial class HistoryWindow : Window
         var points = _data.Where(o => o.Key == Limit.SelectedValue as string).OrderBy(o => o.At).ToArray();
         Metrics.Visibility = Estimate.Visibility = GapNote.Visibility =
             points.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ForecastPanel.Visibility = points.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         EmptyState.Visibility = points.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         WarningBadge.Visibility = Visibility.Collapsed;
         if (points.Length == 0)
@@ -61,6 +65,7 @@ public partial class HistoryWindow : Window
         var spent = points.Zip(points.Skip(1)).Where(pair => pair.First.Reset == pair.Second.Reset)
             .Sum(pair => Math.Max(0, pair.First.Remaining - pair.Second.Remaining));
         RemainingValue.Text = $"{last.Remaining}%";
+        RemainingProgress.Value = last.Remaining;
         SpentValue.Text = $"{spent} п. п.";
         ResetValue.Text = last.Reset is { } at ? $"{at.ToLocalTime():dd.MM  HH:mm}" : "—";
         var forecast = UsageHistory.Estimate(points, _now);
@@ -85,8 +90,10 @@ public partial class HistoryWindow : Window
             }
         }
         Footer.Text = $"Последний замер  {last.At.ToLocalTime():dd.MM HH:mm}";
-        var width = Chart.ActualWidth - 70;
-        var height = Chart.ActualHeight - 44;
+        const double left = 46;
+        const double top = 12;
+        var width = Chart.ActualWidth - left - 18;
+        var height = Chart.ActualHeight - top - 30;
         if (width <= 0 || height <= 0) return;
         void Add(UIElement element, double x, double y)
         {
@@ -94,40 +101,102 @@ public partial class HistoryWindow : Window
             Canvas.SetTop(element, y);
             Chart.Children.Add(element);
         }
-        void Label(string text, double x, double y) =>
-            Add(new TextBlock { Text = text, FontSize = 12, Foreground = Footer.Foreground }, x, y);
+        void Label(string text, double x, double y, double labelWidth, TextAlignment alignment) =>
+            Add(new TextBlock { Text = text, FontSize = 12, Foreground = (Brush)FindResource("MutedText"),
+                Width = labelWidth, TextAlignment = alignment }, x, y);
         var start = _now.AddDays(-Days);
+        var gridBrush = new SolidColorBrush(Color.FromRgb(45, 68, 87));
         for (int i = 0; i <= 4; i++)
         {
-            var y = 10 + height * i / 4;
-            Label($"{100 - 25 * i}%", 0, y - 9);
-            Add(new Line { X2 = width, Stroke = Brushes.White, Opacity = .09 }, 46, y);
+            var y = top + height * i / 4;
+            Label($"{100 - 25 * i}%", 0, y - 9, 37, TextAlignment.Right);
+            Add(new Line { X2 = width, Stroke = gridBrush, StrokeThickness = 1 }, left, y);
+            var x = left + width * i / 4;
             Label(start.AddHours(6 * Days * i).ToLocalTime().ToString(Days == 1 ? "HH:mm" : "dd.MM"),
-                27 + width * i / 4, height + 20);
+                Math.Clamp(x - 24, 0, Math.Max(0, Chart.ActualWidth - 48)), top + height + 7, 48, TextAlignment.Center);
         }
-        var geometry = new StreamGeometry();
-        Point endpoint = default;
-        using (var context = geometry.Open())
+
+        Point Position(Observation sample) => new(
+            left + width * Math.Clamp((sample.At - start).TotalDays / Days, 0, 1),
+            top + height * (100 - sample.Remaining) / 100);
+
+        var segments = new List<List<Point>>();
+        Observation? previous = null;
+        foreach (var sample in points)
         {
-            Observation? previous = null;
-            foreach (var sample in points)
+            if (previous is null || previous.Reset != sample.Reset || sample.At - previous.At > TimeSpan.FromMinutes(10))
+                segments.Add([]);
+            segments[^1].Add(Position(sample));
+            previous = sample;
+        }
+
+        var line = new StreamGeometry();
+        var area = new StreamGeometry();
+        using (var lineContext = line.Open())
+        using (var areaContext = area.Open())
+        {
+            foreach (var segment in segments)
             {
-                var point = new Point(46 + width * (sample.At - start).TotalDays / Days, 10 + height * (100 - sample.Remaining) / 100);
-                if (previous is null || previous.Reset != sample.Reset || sample.At - previous.At > TimeSpan.FromMinutes(10))
+                var first = segment[0];
+                var end = segment[^1];
+                lineContext.BeginFigure(first, false, false);
+                if (segment.Count == 1)
+                    lineContext.LineTo(first + new Vector(.5, 0), true, false);
+                else
                 {
-                    context.BeginFigure(point, false, false);
-                    context.LineTo(point + new Vector(0.5, 0), true, false);
+                    areaContext.BeginFigure(new Point(first.X, top + height), true, true);
+                    areaContext.LineTo(first, true, false);
+                    foreach (var point in segment.Skip(1))
+                    {
+                        lineContext.LineTo(point, true, false);
+                        areaContext.LineTo(point, true, false);
+                    }
+                    areaContext.LineTo(new Point(end.X, top + height), true, false);
                 }
-                else context.LineTo(point, true, false);
-                endpoint = point;
-                previous = sample;
             }
         }
-        Add(new System.Windows.Shapes.Path { Data = geometry, Stroke = RemainingValue.Foreground, StrokeThickness = 2.5,
+        Add(new System.Windows.Shapes.Path { Data = area, Fill = new LinearGradientBrush(
+            Color.FromArgb(65, 50, 222, 164), Color.FromArgb(0, 50, 222, 164), 90) }, 0, 0);
+        Add(new System.Windows.Shapes.Path { Data = line, Stroke = RemainingValue.Foreground, StrokeThickness = 2.5,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round }, 0, 0);
+        var endpoint = Position(last);
         Add(new Ellipse { Width = 18, Height = 18, Fill = RemainingValue.Foreground, Opacity = .18 },
             endpoint.X - 9, endpoint.Y - 9);
         Add(new Ellipse { Width = 8, Height = 8, Fill = RemainingValue.Foreground },
             endpoint.X - 4, endpoint.Y - 4);
+        if (width > 220 && height > 80)
+        {
+            var value = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(12, 39, 43)),
+                BorderBrush = RemainingValue.Foreground,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(5, 1, 5, 1),
+                Child = new TextBlock { Text = $"{last.Remaining}%", FontSize = 11,
+                    FontWeight = FontWeights.SemiBold, Foreground = RemainingValue.Foreground }
+            };
+            Add(value, Math.Clamp(endpoint.X - 48, left, left + width - 48),
+                endpoint.Y > top + 32 ? endpoint.Y - 30 : endpoint.Y + 10);
+        }
     }
+
+    private void ApplyTitleBarTheme()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        SetTitleBarAttribute(handle, 20, 1);
+        SetTitleBarAttribute(handle, 35, 0x211509);
+        SetTitleBarAttribute(handle, 36, 0xFCF6F1);
+        SetTitleBarAttribute(handle, 34, 0x604C34);
+    }
+
+    private static void SetTitleBarAttribute(nint handle, int attribute, int value)
+    {
+        var result = DwmSetWindowAttribute(handle, attribute, ref value, sizeof(int));
+        if (result < 0)
+            System.Diagnostics.Debug.WriteLine($"DwmSetWindowAttribute({attribute}) failed with HRESULT 0x{result:X8}.");
+    }
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int valueSize);
 }
