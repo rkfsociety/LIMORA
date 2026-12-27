@@ -2,8 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using System.Runtime.InteropServices;
-using System.Windows.Interop;
 using LIMORA.Models;
 using LIMORA.Services;
 using LIMORA.ViewModels;
@@ -22,7 +20,6 @@ public partial class HistoryWindow : Window
     {
         InitializeComponent();
         _history = history;
-        SourceInitialized += (_, _) => ApplyTitleBarTheme();
         Loaded += (_, _) => Reload();
         Range.SelectionChanged += (_, _) => Reload();
         Limit.SelectionChanged += (_, _) => Draw();
@@ -90,10 +87,10 @@ public partial class HistoryWindow : Window
             }
         }
         Footer.Text = $"Последний замер  {last.At.ToLocalTime():dd.MM HH:mm}";
-        const double left = 46;
-        const double top = 12;
-        var width = Chart.ActualWidth - left - 18;
-        var height = Chart.ActualHeight - top - 30;
+        const double left = 52;
+        const double top = 32;
+        var width = Chart.ActualWidth - left - 20;
+        var height = Chart.ActualHeight - top - 34;
         if (width <= 0 || height <= 0) return;
         void Add(UIElement element, double x, double y)
         {
@@ -102,9 +99,18 @@ public partial class HistoryWindow : Window
             Chart.Children.Add(element);
         }
         void Label(string text, double x, double y, double labelWidth, TextAlignment alignment) =>
-            Add(new TextBlock { Text = text, FontSize = 12, Foreground = (Brush)FindResource("MutedText"),
+            Add(new TextBlock { Text = text, FontSize = 14, Foreground = (Brush)FindResource("MutedText"),
                 Width = labelWidth, TextAlignment = alignment }, x, y);
         var start = _now.AddDays(-Days);
+        var end = _now;
+        var reset = last.Reset;
+        if (reset is { } futureReset && futureReset > _now && futureReset - _now <= TimeSpan.FromDays(Days) / 2)
+            end = futureReset + TimeSpan.FromDays(Days * .04);
+        var span = end - start;
+        double X(DateTimeOffset at) => left + width * Math.Clamp((at - start).TotalSeconds / span.TotalSeconds, 0, 1);
+        if (end > _now)
+            Add(new Rectangle { Width = X(end) - X(_now), Height = height,
+                Fill = new SolidColorBrush(Color.FromArgb(15, 99, 245, 190)) }, X(_now), top);
         var gridBrush = new SolidColorBrush(Color.FromRgb(45, 68, 87));
         for (int i = 0; i <= 4; i++)
         {
@@ -112,53 +118,57 @@ public partial class HistoryWindow : Window
             Label($"{100 - 25 * i}%", 0, y - 9, 37, TextAlignment.Right);
             Add(new Line { X2 = width, Stroke = gridBrush, StrokeThickness = 1 }, left, y);
             var x = left + width * i / 4;
-            Label(start.AddHours(6 * Days * i).ToLocalTime().ToString(Days == 1 ? "HH:mm" : "dd.MM"),
+            Label(start.AddTicks(span.Ticks / 4 * i).ToLocalTime().ToString(Days == 1 ? "HH:mm" : "dd.MM"),
                 Math.Clamp(x - 24, 0, Math.Max(0, Chart.ActualWidth - 48)), top + height + 7, 48, TextAlignment.Center);
         }
 
         Point Position(Observation sample) => new(
-            left + width * Math.Clamp((sample.At - start).TotalDays / Days, 0, 1),
+            X(sample.At),
             top + height * (100 - sample.Remaining) / 100);
-
-        var segments = new List<List<Point>>();
-        Observation? previous = null;
-        foreach (var sample in points)
-        {
-            if (previous is null || previous.Reset != sample.Reset || sample.At - previous.At > TimeSpan.FromMinutes(10))
-                segments.Add([]);
-            segments[^1].Add(Position(sample));
-            previous = sample;
-        }
 
         var line = new StreamGeometry();
         var area = new StreamGeometry();
         using (var lineContext = line.Open())
         using (var areaContext = area.Open())
         {
-            foreach (var segment in segments)
+            var first = Position(points[0]);
+            var endPoint = Position(points[^1]);
+            lineContext.BeginFigure(first, false, false);
+            areaContext.BeginFigure(new Point(first.X, top + height), true, true);
+            areaContext.LineTo(first, true, false);
+            foreach (var sample in points.Skip(1))
             {
-                var first = segment[0];
-                var end = segment[^1];
-                lineContext.BeginFigure(first, false, false);
-                if (segment.Count == 1)
-                    lineContext.LineTo(first + new Vector(.5, 0), true, false);
-                else
-                {
-                    areaContext.BeginFigure(new Point(first.X, top + height), true, true);
-                    areaContext.LineTo(first, true, false);
-                    foreach (var point in segment.Skip(1))
-                    {
-                        lineContext.LineTo(point, true, false);
-                        areaContext.LineTo(point, true, false);
-                    }
-                    areaContext.LineTo(new Point(end.X, top + height), true, false);
-                }
+                var point = Position(sample);
+                lineContext.LineTo(point, true, false);
+                areaContext.LineTo(point, true, false);
             }
+            areaContext.LineTo(new Point(endPoint.X, top + height), true, false);
         }
         Add(new System.Windows.Shapes.Path { Data = area, Fill = new LinearGradientBrush(
             Color.FromArgb(65, 50, 222, 164), Color.FromArgb(0, 50, 222, 164), 90) }, 0, 0);
         Add(new System.Windows.Shapes.Path { Data = line, Stroke = RemainingValue.Foreground, StrokeThickness = 2.5,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round }, 0, 0);
+        if (reset is { } resetAt)
+        {
+            var inRange = resetAt >= start && resetAt <= end;
+            var markerX = inRange ? X(resetAt) : resetAt > end ? left + width : left;
+            var markerBrush = new SolidColorBrush(Color.FromRgb(133, 190, 218));
+            if (inRange)
+                Add(new Line { Y2 = height, Stroke = markerBrush, StrokeThickness = 1.5,
+                    StrokeDashArray = new DoubleCollection { 3, 3 } }, markerX, top);
+            var label = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(20, 45, 61)),
+                BorderBrush = markerBrush, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 2),
+                Child = new TextBlock { Text = $"Сброс · {resetAt.ToLocalTime():dd.MM HH:mm}" +
+                    (inRange ? "" : resetAt > end ? " ↗" : " ↖"),
+                    FontSize = 12, Foreground = markerBrush }
+            };
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Add(label, Math.Clamp(markerX - label.DesiredSize.Width / 2, left,
+                Math.Max(left, left + width - label.DesiredSize.Width)), 1);
+        }
         var endpoint = Position(last);
         Add(new Ellipse { Width = 18, Height = 18, Fill = RemainingValue.Foreground, Opacity = .18 },
             endpoint.X - 9, endpoint.Y - 9);
@@ -173,30 +183,16 @@ public partial class HistoryWindow : Window
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(5, 1, 5, 1),
-                Child = new TextBlock { Text = $"{last.Remaining}%", FontSize = 11,
+                Child = new TextBlock { Text = $"{last.Remaining}%", FontSize = 13,
                     FontWeight = FontWeights.SemiBold, Foreground = RemainingValue.Foreground }
             };
-            Add(value, Math.Clamp(endpoint.X - 48, left, left + width - 48),
+            Add(value, Math.Clamp(endpoint.X - 54, left, left + width - 54),
                 endpoint.Y > top + 32 ? endpoint.Y - 30 : endpoint.Y + 10);
         }
     }
 
-    private void ApplyTitleBarTheme()
-    {
-        var handle = new WindowInteropHelper(this).Handle;
-        SetTitleBarAttribute(handle, 20, 1);
-        SetTitleBarAttribute(handle, 35, 0x211509);
-        SetTitleBarAttribute(handle, 36, 0xFCF6F1);
-        SetTitleBarAttribute(handle, 34, 0x604C34);
-    }
-
-    private static void SetTitleBarAttribute(nint handle, int attribute, int value)
-    {
-        var result = DwmSetWindowAttribute(handle, attribute, ref value, sizeof(int));
-        if (result < 0)
-            System.Diagnostics.Debug.WriteLine($"DwmSetWindowAttribute({attribute}) failed with HRESULT 0x{result:X8}.");
-    }
-
-    [DllImport("dwmapi.dll", PreserveSig = true)]
-    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int valueSize);
+    private void MinimizeWindow(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void ToggleMaximize(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 }

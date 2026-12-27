@@ -1,10 +1,15 @@
 <Window x:Class="LIMORA.Views.HistoryWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
     Title="LIMORA · История расхода" Icon="/LIMORA;component/Assets/limora.ico"
-    Width="900" Height="610" MinWidth="660" MinHeight="460"
+    Width="1000" Height="670" MinWidth="700" MinHeight="490" WindowStyle="None"
     WindowStartupLocation="CenterScreen" Background="#091521" Foreground="#F1F6FC"
-    FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <shell:WindowChrome.WindowChrome>
+    <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="6" GlassFrameThickness="0"
+                        CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </shell:WindowChrome.WindowChrome>
   <Window.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
@@ -14,9 +19,38 @@
       <SolidColorBrush x:Key="Mint" Color="#63F5BE"/>
       <SolidColorBrush x:Key="Hairline" Color="#344C60"/>
       <LinearGradientBrush x:Key="CardSurface" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#12283A" Offset="0"/>
-        <GradientStop Color="#0E1E2D" Offset="1"/>
+        <GradientStop Color="#0D2030" Offset="0"/>
+        <GradientStop Color="#0A1825" Offset="1"/>
       </LinearGradientBrush>
+      <LinearGradientBrush x:Key="CardEdge" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#508397" Offset="0"/>
+        <GradientStop Color="#34556D" Offset="0.5"/>
+        <GradientStop Color="#263E52" Offset="1"/>
+      </LinearGradientBrush>
+      <Style x:Key="CaptionButton" TargetType="Button">
+        <Setter Property="Width" Value="44"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Foreground" Value="#C5D3DF"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Surface" Background="{TemplateBinding Background}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Surface" Property="Background" Value="#203849"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                  <Setter TargetName="Surface" Property="Background" Value="#304B5D"/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
       <Style x:Key="HistorySelector" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
         <Setter Property="Background" Value="#102334"/>
         <Setter Property="BorderBrush" Value="#39566C"/>
@@ -111,7 +145,56 @@
       </Style>
     </ResourceDictionary>
   </Window.Resources>
-  <Grid Margin="24,20,24,16">
+  <Grid>
+    <Grid.Background>
+      <RadialGradientBrush Center="0.23,0.10" GradientOrigin="0.23,0.10" RadiusX="0.55" RadiusY="0.42">
+        <GradientStop Color="#123439" Offset="0"/>
+        <GradientStop Color="#091521" Offset="1"/>
+      </RadialGradientBrush>
+    </Grid.Background>
+    <Grid.Style>
+      <Style TargetType="Grid">
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+            <Setter Property="Margin" Value="7"/>
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </Grid.Style>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="40"/>
+      <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
+    <Border BorderBrush="#30495C" BorderThickness="0,0,0,1" Background="#0A1723">
+      <Grid Margin="15,4,0,0">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Grid Width="23" Height="22" Margin="0,0,8,0">
+            <Border Width="5" Height="15" CornerRadius="3" Background="{StaticResource Mint}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform><TransformGroup><RotateTransform Angle="42"/><TranslateTransform X="-4" Y="-2"/></TransformGroup></Border.RenderTransform>
+            </Border>
+            <Border Width="5" Height="15" CornerRadius="3" Background="{StaticResource Mint}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform><TransformGroup><RotateTransform Angle="42"/><TranslateTransform X="4" Y="2"/></TransformGroup></Border.RenderTransform>
+            </Border>
+          </Grid>
+          <TextBlock Text="LIMORA" FontSize="15" FontWeight="SemiBold" Foreground="#F1F6FC"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+          <Button Style="{StaticResource CaptionButton}" Click="MinimizeWindow" ToolTip="Свернуть" AutomationProperties.Name="Свернуть">
+            <Path Data="M 0 0 L 12 0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+          </Button>
+          <Button Style="{StaticResource CaptionButton}" Click="ToggleMaximize" ToolTip="Развернуть или восстановить" AutomationProperties.Name="Развернуть или восстановить">
+            <Path Data="M 0 0 L 11 0 L 11 11 L 0 11 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+          </Button>
+          <Button Style="{StaticResource CaptionButton}" Click="CloseWindow" ToolTip="Закрыть" AutomationProperties.Name="Закрыть">
+            <Path Data="M 0 0 L 11 11 M 11 0 L 0 11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+  <Grid Grid.Row="1" Margin="28,22,28,18">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
@@ -126,8 +209,8 @@
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
         <Border Width="4" CornerRadius="2" Background="{StaticResource Mint}" Margin="0,3,14,3"/>
         <StackPanel>
-          <TextBlock Text="История расхода" FontSize="25" FontWeight="SemiBold"/>
-          <TextBlock Text="Мониторинг лимита" Foreground="{StaticResource MutedText}" Margin="0,2,0,0"/>
+          <TextBlock Text="История расхода" FontSize="30" FontWeight="SemiBold"/>
+          <TextBlock Text="Мониторинг лимита" FontSize="16" Foreground="{StaticResource MutedText}" Margin="0,3,0,0"/>
         </StackPanel>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -141,7 +224,7 @@
       </StackPanel>
     </Grid>
     <Border Grid.Row="1" x:Name="Metrics" Margin="0,18,0,16" CornerRadius="12"
-            BorderBrush="{StaticResource Hairline}" BorderThickness="1" Padding="18,13" Visibility="Collapsed">
+            BorderBrush="{StaticResource CardEdge}" BorderThickness="1" Padding="20,16" Visibility="Collapsed">
       <Border.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
           <GradientStop Color="#143A40" Offset="0"/>
@@ -162,7 +245,7 @@
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="RemainingValue" FontSize="34" FontWeight="SemiBold" Foreground="{StaticResource Mint}"/>
+            <TextBlock x:Name="RemainingValue" FontSize="46" FontWeight="SemiBold" Foreground="{StaticResource Mint}"/>
             <ProgressBar x:Name="RemainingProgress" Grid.Column="1" Style="{StaticResource RemainingBar}"
                          Minimum="0" Maximum="100" VerticalAlignment="Center" Margin="14,0,0,0"/>
           </Grid>
@@ -170,19 +253,19 @@
         <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{StaticResource Hairline}" Padding="18,0,4,0">
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="Израсходовано" Foreground="{StaticResource MutedText}"/>
-            <TextBlock x:Name="SpentValue" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
+            <TextBlock x:Name="SpentValue" FontSize="29" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
           </StackPanel>
         </Border>
         <Border Grid.Column="2" BorderThickness="1,0,0,0" BorderBrush="{StaticResource Hairline}" Padding="18,0,0,0">
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="Время сброса" Foreground="{StaticResource MutedText}"/>
-            <TextBlock x:Name="ResetValue" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
+            <TextBlock x:Name="ResetValue" FontSize="29" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
           </StackPanel>
         </Border>
       </Grid>
     </Border>
-    <Border Grid.Row="2" Background="{StaticResource CardSurface}" BorderBrush="{StaticResource Hairline}"
-            BorderThickness="1" CornerRadius="12" Padding="18,14">
+    <Border Grid.Row="2" Background="{StaticResource CardSurface}" BorderBrush="{StaticResource CardEdge}"
+            BorderThickness="1" CornerRadius="12" Padding="20,16">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
@@ -190,7 +273,7 @@
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid Margin="0,0,0,8">
-          <TextBlock Text="Динамика остатка" FontSize="19" FontWeight="SemiBold"/>
+          <TextBlock Text="Динамика остатка" FontSize="22" FontWeight="SemiBold"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
             <Ellipse Width="8" Height="8" Fill="{StaticResource Mint}" Margin="0,0,7,0" VerticalAlignment="Center"/>
             <TextBlock Text="Остаток" Foreground="{StaticResource MutedText}"/>
@@ -223,14 +306,15 @@
         </Border>
       </Grid>
     </Border>
-    <Grid Grid.Row="3" Margin="0,12,0,0" TextElement.FontSize="12" TextElement.Foreground="{StaticResource MutedText}">
+    <Grid Grid.Row="3" Margin="0,12,0,0" TextElement.FontSize="13" TextElement.Foreground="{StaticResource MutedText}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto"/>
         <ColumnDefinition Width="*"/>
       </Grid.ColumnDefinitions>
       <TextBlock x:Name="Footer" Margin="0,0,12,0" TextWrapping="Wrap"/>
-      <TextBlock Grid.Column="1" x:Name="GapNote" Text="Разрыв линии — сброс лимита или пропуск данных"
+      <TextBlock Grid.Column="1" x:Name="GapNote" Text="Линия соединяет замеры, включая сбросы и пропуски"
                  TextAlignment="Right" TextWrapping="Wrap"/>
     </Grid>
+  </Grid>
   </Grid>
 </Window>
