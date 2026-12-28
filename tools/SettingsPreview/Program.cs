@@ -120,30 +120,33 @@ internal static class Program
     {
         var directory = System.IO.Directory.CreateTempSubdirectory("limora-preview-");
         var history = new UsageHistory(directory.FullName, new LocalLogger());
-        var window = new HistoryWindow(history) { Left = -32000, Top = -32000, WindowStartupLocation = WindowStartupLocation.Manual,
+        var settings = new AppSettings { Notifications = false };
+        var window = new HistoryWindow(history, settings, () => { }, null) { Left = -32000, Top = -32000, WindowStartupLocation = WindowStartupLocation.Manual,
             ShowActivated = false, ShowInTaskbar = false };
         try
         {
             var now = DateTimeOffset.Now;
-            var settings = new AppSettings { Notifications = false };
             for (var i = 0; i <= 288; i++)
             {
                 var remaining = 100 - i / 5 - Math.Max(i - 265, 0);
-                history.Record(new LimitSnapshot([new("Week", remaining, now.AddDays(2), 10080)],
+                history.Record(new LimitSnapshot([
+                    new("Week", remaining, now.AddDays(2), 10080) { Key = "codex/secondary/10080" },
+                    new("5h", (int)(100 - (i % 60) * 1.5),
+                        now.AddMinutes((i / 60 * 60 + 60 - 288) * 5), 300) { Key = "codex/primary/300" }],
                     null, null, null, null, null, now.AddMinutes((i - 288) * 5)), settings);
             }
             window.Show();
-            var range = (Controls.ComboBox)window.FindName("Range");
-            foreach (var index in new[] { 2, 1, 0 })
+            foreach (var name in new[] { "Days7", "Hours5", "Hours24" })
             {
-                range.SelectedIndex = index;
+                var button = (Controls.Primitives.ToggleButton)window.FindName(name);
+                button.RaiseEvent(new RoutedEventArgs(Controls.Primitives.ButtonBase.ClickEvent));
                 var load = window.ReloadAsync();
                 var frame = new DispatcherFrame();
                 load.GetAwaiter().OnCompleted(() => frame.Continue = false);
                 Dispatcher.PushFrame(frame);
                 load.GetAwaiter().GetResult();
                 window.UpdateLayout();
-                if (((Controls.Canvas)window.FindName("Chart")).Children.Count == 0)
+                if (window.FindName("Chart") is not HistoryChart { ActualWidth: > 0, ActualHeight: > 0 })
                     throw new InvalidOperationException("Missing usage graph.");
             }
             Save(window, path);

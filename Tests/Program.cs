@@ -28,6 +28,8 @@ var tests = new (string Name, Action Run)[]
     ("renders per-limit colors, details and stale recovery", IndicatorStates),
     ("restores custom ordering and monitor profiles", CustomSettings),
     ("predicts only from consistent recent observations", Forecasts),
+    ("analyzes history across cycles and missing samples", HistoryAnalytics),
+    ("selects independent history limits and periods", HistoryPeriods),
     ("persists observations and sends alerts once", HistoryAndAlerts),
     ("reads history before and after a locked day", LockedHistoryDay),
     ("adjusts polling for inactivity and reset", RefreshCadence),
@@ -337,6 +339,53 @@ static void CustomSettings()
     Equal(ResetFormat.Both, saved.ResetFormat);
     saved.LimitOrder = ["missing"];
     Equal(93, saved.SelectWindows(snapshot).Single().RemainingPercent);
+}
+
+static void HistoryAnalytics()
+{
+    var now = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    var reset = now.AddMinutes(-10);
+    const string key = "codex/primary/300";
+    Observation At(int minute, int remaining, DateTimeOffset cycle) =>
+        new(now.AddMinutes(minute), key, "5h", remaining, cycle);
+    Observation[] points =
+    [
+        At(-30, 100, reset), At(-20, 20, reset), At(-10, 100, now.AddHours(5)),
+        At(-5, 60, now.AddHours(5)), At(0, 30, now.AddHours(5))
+    ];
+    var stats = HistoryAnalysis.Analyze(points, now.AddHours(-1), now);
+    Equal<int?>(20, stats.Minimum);
+    Equal(150, stats.Spent);
+    Equal(100, HistoryAnalysis.Analyze(points.Take(3).Select((p, i) => i == 2 ? p with { Remaining = 80 } : p),
+        now.AddHours(-1), now).Spent);
+    Equal<DateTimeOffset?>(reset, HistoryAnalysis.ObservedReset(points[1], points[2]));
+    True(!HistoryAnalysis.Connected(points[1], points[2]), "Do not connect across resets");
+    True(!HistoryAnalysis.Connected(points[0], points[1] with { At = now.AddMinutes(-19) }), "Do not connect gaps");
+    True(HistoryAnalysis.ObservedReset(points[3], points[4]) is null, "Future reset is not observed");
+    var empty = HistoryAnalysis.Analyze(points, now.AddHours(1), now.AddHours(2));
+    True(empty.Minimum is null && empty.Last is null && empty.Forecast is null, "No invented data");
+    True(HistoryAnalysis.Analyze(points, now.AddMinutes(-5), now.AddMinutes(11)).Forecast is null, "Stale forecast");
+}
+
+static void HistoryPeriods()
+{
+    var now = DateTimeOffset.UtcNow;
+    Observation[] points =
+    [
+        new(now.AddDays(-6), "codex/secondary/10080", "Week", 80, null),
+        new(now.AddDays(-6), "codex/primary/300", "5h", 10, null),
+        new(now.AddHours(-20), "codex/primary/300", "5h", 30, null),
+        new(now.AddHours(-4), "codex/primary/300", "5h", 50, null)
+    ];
+    Equal("codex/secondary/10080", HistoryAnalysis.SelectKey(HistoryLimit.Weekly, null, points));
+    Equal("codex/primary/300", HistoryAnalysis.SelectKey(HistoryLimit.FiveHour, null, points));
+    var five = points.Where(o => o.Key == "codex/primary/300");
+    Equal<int?>(50, HistoryAnalysis.Analyze(five, now.AddHours(-5), now).Minimum);
+    Equal<int?>(30, HistoryAnalysis.Analyze(five, now.AddHours(-24), now).Minimum);
+    Equal<int?>(10, HistoryAnalysis.Analyze(five, now.AddDays(-7), now).Minimum);
+    var settings = SettingsSerialization.Deserialize("{\"HistoryHours\":168}");
+    Equal(168, settings.HistoryHours);
+    Equal(24, SettingsSerialization.Deserialize("{\"HistoryHours\":99}").HistoryHours);
 }
 
 static void Forecasts()

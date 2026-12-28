@@ -26,6 +26,7 @@ public sealed class AppSettings
     public bool AutoUpdate { get; set; } = true;
     public bool DetailShortcut { get; set; } = true;
     public bool AdaptiveRefresh { get; set; } = true;
+    public int HistoryHours { get; set; } = 24;
     public string NormalColor { get; set; } = "#B8D8BD";
     public string WarningColor { get; set; } = "#E6B566";
     public string CriticalColor { get; set; } = "#F28B82";
@@ -48,6 +49,7 @@ public sealed class AppSettings
 
     public void Normalize()
     {
+        if (HistoryHours is not (5 or 24 or 168)) HistoryHours = 24;
         if (!Enum.IsDefined(ResetFormat)) ResetFormat = ResetFormat.Absolute;
         if (!ValidColor(NormalColor)) NormalColor = "#B8D8BD";
         if (!ValidColor(WarningColor)) WarningColor = "#E6B566";

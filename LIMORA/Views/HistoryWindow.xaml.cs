@@ -1,198 +1,125 @@
+using System.Globalization;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Shapes;
+using System.Windows.Controls.Primitives;
 using LIMORA.Models;
 using LIMORA.Services;
-using LIMORA.ViewModels;
 
 namespace LIMORA.Views;
 
 public partial class HistoryWindow : Window
 {
     private readonly UsageHistory _history;
+    private readonly AppSettings _settings;
+    private readonly Action _save;
+    private readonly bool _ru = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru";
+    private readonly System.Windows.Threading.DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(15) };
     private List<Observation> _data = [];
-    private DateTimeOffset _now;
+    private DateTimeOffset? _readThrough;
+    private LimitSnapshot? _snapshot;
     private int _revision;
-    private int Days => Range.SelectedIndex switch { 1 => 7, 2 => 30, _ => 1 };
 
-    public HistoryWindow(UsageHistory history)
+    public HistoryWindow(UsageHistory history, AppSettings settings, Action save, LimitSnapshot? snapshot)
     {
         InitializeComponent();
         _history = history;
-        Loaded += (_, _) => Reload();
-        Range.SelectionChanged += (_, _) => Reload();
-        Limit.SelectionChanged += (_, _) => Draw();
-        Chart.SizeChanged += (_, _) => Draw();
+        _settings = settings;
+        _save = save;
+        _snapshot = snapshot;
+        Title = TitleText.Text = _ru ? "История расхода" : "Usage history";
+        Subtitle.Text = _ru ? "Мониторинг лимитов" : "Limit monitoring";
+        PeriodLabel.Text = _ru ? "Период" : "Period";
+        Hours5.Content = _ru ? "5 часов" : "5 hours";
+        Hours24.Content = _ru ? "24 часа" : "24 hours";
+        Days7.Content = _ru ? "7 дней" : "7 days";
+        WeeklyLegendText.Text = _ru ? "Неделя" : "Weekly";
+        FiveLegendText.Text = _ru ? "5 часов" : "5 hours";
+        WeeklyAnalyticsTitle.Text = _ru ? "Недельный лимит" : "Weekly limit";
+        FiveAnalyticsTitle.Text = _ru ? "Лимит за 5 часов" : "5-hour limit";
+        SetPeriodButtons();
+        Loaded += (_, _) => { _clock.Start(); Reload(_snapshot); };
+        _clock.Tick += (_, _) =>
+        {
+            var now = DateTimeOffset.Now;
+            WeeklyCard.UpdateClock(now);
+            FiveCard.UpdateClock(now);
+        };
+        Closed += (_, _) => { _clock.Stop(); _revision++; };
     }
 
-    public void Reload() => _ = ReloadAsync();
+    public void Reload(LimitSnapshot? snapshot)
+    {
+        _snapshot = snapshot;
+        _ = ReloadAsync();
+    }
 
     public async Task ReloadAsync()
     {
-        var revision = ++_revision;
+        int revision = ++_revision;
         var now = DateTimeOffset.Now;
-        var start = now.AddDays(-Days);
-        var data = await Task.Run(() => _history.Read(start));
+        var from = _readThrough?.AddMinutes(-1) ?? now.AddDays(-7);
+        var incoming = await Task.Run(() => _history.Read(from));
         if (revision != _revision || !IsVisible) return;
-        _data = data;
-        _now = now;
-        var key = Limit.SelectedValue;
-        Limit.ItemsSource = data.DistinctBy(o => o.Key).Select(o => new { o.Key, Name = LimitWindow.LocalizeName(o.Name) }).ToList();
-        Limit.SelectedValue = key;
-        if (Limit.SelectedIndex < 0 && data.Count > 0) Limit.SelectedIndex = 0;
-        Draw();
+        _data = _data.Concat(incoming).Where(o => o.At >= now.AddDays(-7) && o.At <= now)
+            .DistinctBy(o => (o.Key, o.At)).OrderBy(o => o.At).ToList();
+        _readThrough = now;
+        RenderData(now);
     }
 
-    private void Draw()
+    private void RenderData(DateTimeOffset now)
     {
-        Chart.Children.Clear();
-        var points = _data.Where(o => o.Key == Limit.SelectedValue as string).OrderBy(o => o.At).ToArray();
-        Metrics.Visibility = Estimate.Visibility = GapNote.Visibility =
-            points.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        ForecastPanel.Visibility = points.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        EmptyState.Visibility = points.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        WarningBadge.Visibility = Visibility.Collapsed;
-        if (points.Length == 0)
-        {
-            Footer.Text = "История хранится только на этом устройстве.";
-            return;
-        }
-        var last = points[^1];
-        var spent = points.Zip(points.Skip(1)).Where(pair => pair.First.Reset == pair.Second.Reset)
-            .Sum(pair => Math.Max(0, pair.First.Remaining - pair.Second.Remaining));
-        RemainingValue.Text = $"{last.Remaining}%";
-        RemainingProgress.Value = last.Remaining;
-        SpentValue.Text = $"{spent} п. п.";
-        ResetValue.Text = last.Reset is { } at ? $"{at.ToLocalTime():dd.MM  HH:mm}" : "—";
-        var forecast = UsageHistory.Estimate(points, _now);
-        if (_now - last.At > TimeSpan.FromMinutes(10))
-            Estimate.Text = "Ожидание свежих данных.";
-        else if (last.Remaining == 0)
-        {
-            Estimate.Visibility = Visibility.Collapsed;
-            WarningBadge.Visibility = Visibility.Visible;
-            WarningText.Text = "Лимит исчерпан";
-        }
-        else if (forecast is null)
-            Estimate.Text = "Для прогноза нужны минимум 10 минут наблюдений и два снижения остатка.";
-        else
-        {
-            var duration = OverlayViewModel.FormatRemaining(last.At + forecast.TimeLeft, _now);
-            Estimate.Text = $"{forecast.PointsPerHour:F1} п. п./ч   ·   Хватит примерно на {duration}";
-            if (forecast.AtRisk)
-            {
-                WarningBadge.Visibility = Visibility.Visible;
-                WarningText.Text = "Лимит может закончиться до сброса";
-            }
-        }
-        Footer.Text = $"Последний замер  {last.At.ToLocalTime():dd.MM HH:mm}";
-        const double left = 52;
-        const double top = 32;
-        var width = Chart.ActualWidth - left - 20;
-        var height = Chart.ActualHeight - top - 34;
-        if (width <= 0 || height <= 0) return;
-        void Add(UIElement element, double x, double y)
-        {
-            Canvas.SetLeft(element, x);
-            Canvas.SetTop(element, y);
-            Chart.Children.Add(element);
-        }
-        void Label(string text, double x, double y, double labelWidth, TextAlignment alignment) =>
-            Add(new TextBlock { Text = text, FontSize = 14, Foreground = (Brush)FindResource("MutedText"),
-                Width = labelWidth, TextAlignment = alignment }, x, y);
-        var start = _now.AddDays(-Days);
-        var end = _now;
-        var reset = last.Reset;
-        if (reset is { } futureReset && futureReset > _now && futureReset - _now <= TimeSpan.FromDays(Days) / 2)
-            end = futureReset + TimeSpan.FromDays(Days * .04);
-        var span = end - start;
-        double X(DateTimeOffset at) => left + width * Math.Clamp((at - start).TotalSeconds / span.TotalSeconds, 0, 1);
-        if (end > _now)
-            Add(new Rectangle { Width = X(end) - X(_now), Height = height,
-                Fill = new SolidColorBrush(Color.FromArgb(15, 99, 245, 190)) }, X(_now), top);
-        var gridBrush = new SolidColorBrush(Color.FromRgb(45, 68, 87));
-        for (int i = 0; i <= 4; i++)
-        {
-            var y = top + height * i / 4;
-            Label($"{100 - 25 * i}%", 0, y - 9, 37, TextAlignment.Right);
-            Add(new Line { X2 = width, Stroke = gridBrush, StrokeThickness = 1 }, left, y);
-            var x = left + width * i / 4;
-            Label(start.AddTicks(span.Ticks / 4 * i).ToLocalTime().ToString(Days == 1 ? "HH:mm" : "dd.MM"),
-                Math.Clamp(x - 24, 0, Math.Max(0, Chart.ActualWidth - 48)), top + height + 7, 48, TextAlignment.Center);
-        }
-
-        Point Position(Observation sample) => new(
-            X(sample.At),
-            top + height * (100 - sample.Remaining) / 100);
-
-        var line = new StreamGeometry();
-        var area = new StreamGeometry();
-        using (var lineContext = line.Open())
-        using (var areaContext = area.Open())
-        {
-            var first = Position(points[0]);
-            var endPoint = Position(points[^1]);
-            lineContext.BeginFigure(first, false, false);
-            areaContext.BeginFigure(new Point(first.X, top + height), true, true);
-            areaContext.LineTo(first, true, false);
-            foreach (var sample in points.Skip(1))
-            {
-                var point = Position(sample);
-                lineContext.LineTo(point, true, false);
-                areaContext.LineTo(point, true, false);
-            }
-            areaContext.LineTo(new Point(endPoint.X, top + height), true, false);
-        }
-        Add(new System.Windows.Shapes.Path { Data = area, Fill = new LinearGradientBrush(
-            Color.FromArgb(65, 50, 222, 164), Color.FromArgb(0, 50, 222, 164), 90) }, 0, 0);
-        Add(new System.Windows.Shapes.Path { Data = line, Stroke = RemainingValue.Foreground, StrokeThickness = 2.5,
-            StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round }, 0, 0);
-        if (reset is { } resetAt)
-        {
-            var inRange = resetAt >= start && resetAt <= end;
-            var markerX = inRange ? X(resetAt) : resetAt > end ? left + width : left;
-            var markerBrush = new SolidColorBrush(Color.FromRgb(133, 190, 218));
-            if (inRange)
-                Add(new Line { Y2 = height, Stroke = markerBrush, StrokeThickness = 1.5,
-                    StrokeDashArray = new DoubleCollection { 3, 3 } }, markerX, top);
-            var label = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(20, 45, 61)),
-                BorderBrush = markerBrush, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 2),
-                Child = new TextBlock { Text = $"Сброс · {resetAt.ToLocalTime():dd.MM HH:mm}" +
-                    (inRange ? "" : resetAt > end ? " ↗" : " ↖"),
-                    FontSize = 12, Foreground = markerBrush }
-            };
-            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            Add(label, Math.Clamp(markerX - label.DesiredSize.Width / 2, left,
-                Math.Max(left, left + width - label.DesiredSize.Width)), 1);
-        }
-        var endpoint = Position(last);
-        Add(new Ellipse { Width = 18, Height = 18, Fill = RemainingValue.Foreground, Opacity = .18 },
-            endpoint.X - 9, endpoint.Y - 9);
-        Add(new Ellipse { Width = 8, Height = 8, Fill = RemainingValue.Foreground },
-            endpoint.X - 4, endpoint.Y - 4);
-        if (width > 220 && height > 80)
-        {
-            var value = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(12, 39, 43)),
-                BorderBrush = RemainingValue.Foreground,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(5, 1, 5, 1),
-                Child = new TextBlock { Text = $"{last.Remaining}%", FontSize = 13,
-                    FontWeight = FontWeights.SemiBold, Foreground = RemainingValue.Foreground }
-            };
-            Add(value, Math.Clamp(endpoint.X - 54, left, left + width - 54),
-                endpoint.Y > top + 32 ? endpoint.Y - 30 : endpoint.Y + 10);
-        }
+        var start = now.AddHours(-_settings.HistoryHours);
+        string? weeklyKey = HistoryAnalysis.SelectKey(HistoryLimit.Weekly, _snapshot, _data);
+        string? fiveKey = HistoryAnalysis.SelectKey(HistoryLimit.FiveHour, _snapshot, _data);
+        var weeklyAll = _data.Where(o => o.Key == weeklyKey).ToArray();
+        var fiveAll = _data.Where(o => o.Key == fiveKey).ToArray();
+        var weekly = weeklyAll.Where(o => o.At >= start && o.At <= now).ToArray();
+        var five = fiveAll.Where(o => o.At >= start && o.At <= now).ToArray();
+        WeeklyCard.SetData(HistoryLimit.Weekly, weeklyAll.LastOrDefault(), now, _ru);
+        FiveCard.SetData(HistoryLimit.FiveHour, fiveAll.LastOrDefault(), now, _ru);
+        ChartTitle.Text = _ru ? "Остаток лимитов" : "Remaining limits";
+        SetAnalytics(weekly, weeklyAll, start, now, WeeklyStats, WeeklyForecast);
+        SetAnalytics(five, fiveAll, start, now, FiveStats, FiveForecast);
+        var last = weeklyAll.Concat(fiveAll).OrderByDescending(o => o.At).FirstOrDefault();
+        Footer.Text = last is null ? (_ru ? "Нет замеров. Откройте Codex для сбора истории." : "No samples. Keep Codex visible to collect history.")
+            : (_ru ? "Последний замер: " : "Last sample: ") + last.At.ToLocalTime().ToString("dd.MM HH:mm")
+                + (_ru ? "  ·  Пунктир отмечает наблюдаемые сбросы." : "  ·  Dashed lines mark observed resets.");
+        Chart.SetData(weekly, five, start, now, WeeklyLegend.IsChecked == true, FiveLegend.IsChecked == true, _ru);
     }
 
+    private void SetAnalytics(Observation[] selected, Observation[] all, DateTimeOffset start, DateTimeOffset now,
+        System.Windows.Controls.TextBlock stats, System.Windows.Controls.TextBlock forecast)
+    {
+        var result = HistoryAnalysis.Analyze(selected, start, now);
+        stats.Text = (_ru ? "Мин. остаток " : "Min. remaining ") + (result.Minimum is { } min ? $"{min}%" : "—")
+            + "   ·   " + (_ru ? "Расход " : "Usage ") + (result.Last is null ? "—" : $"{result.Spent}%");
+        var estimate = UsageHistory.Estimate(all, now);
+        var last = all.LastOrDefault();
+        forecast.Text = last?.Remaining == 0 ? (_ru ? "Лимит исчерпан" : "Limit exhausted") :
+            estimate is null || last is null
+                ? (_ru ? "Для прогноза нужны 10 мин и два снижения" : "Forecast needs 10 min and two drops")
+                : (_ru ? "Прогноз: " : "Forecast: ") + (last.At + estimate.TimeLeft).ToLocalTime().ToString("dd.MM HH:mm")
+                    + (estimate.AtRisk ? (_ru ? " · до сброса" : " · before reset") : "");
+    }
+
+    private void SetPeriodButtons()
+    {
+        Hours5.IsChecked = _settings.HistoryHours == 5;
+        Hours24.IsChecked = _settings.HistoryHours == 24;
+        Days7.IsChecked = _settings.HistoryHours == 168;
+    }
+
+    private void ChangePeriod(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton { Tag: string value } || !int.TryParse(value, out int hours)) return;
+        _settings.HistoryHours = hours;
+        SetPeriodButtons();
+        _save();
+        RenderData(DateTimeOffset.Now);
+    }
+
+    private void ToggleLegend(object sender, RoutedEventArgs e) => RenderData(DateTimeOffset.Now);
     private void MinimizeWindow(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-    private void ToggleMaximize(object sender, RoutedEventArgs e) =>
+    private void MaximizeWindow(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 }

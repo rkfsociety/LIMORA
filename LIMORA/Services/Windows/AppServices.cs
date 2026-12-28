@@ -283,7 +283,7 @@ public sealed class AppServices : IDisposable
     {
         if (_historyWindow is null)
         {
-            _historyWindow = new HistoryWindow(_history);
+            _historyWindow = new HistoryWindow(_history, Settings, SaveSettings, _viewModel.Snapshot);
             _historyWindow.Closed += (_, _) => _historyWindow = null;
             _historyWindow.Show();
         }
@@ -511,7 +511,7 @@ public sealed class AppServices : IDisposable
                 var alerts = _history.Record(snapshot, Settings);
                 _viewModel.Risks = _history.Risks;
                 if (alerts.Count != 0) Tray?.ShowBalloonTip("LIMORA", string.Join(Environment.NewLine, alerts));
-                _historyWindow?.Reload();
+                _historyWindow?.Reload(snapshot);
             }
             _viewModel.SetSnapshot(snapshot);
         }
