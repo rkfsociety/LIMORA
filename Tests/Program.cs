@@ -19,6 +19,7 @@ var tests = new (string Name, Action Run)[]
     ("Deck export uses exact ordinary Codex windows only", DeckWindows),
     ("Deck export invalidates stale polls on failure or stop", DeckLifecycle),
     ("Deck export replaces complete JSON atomically", DeckAtomicReplace),
+    ("Deck export replaces an open reader without unlinking status", DeckHeldReader),
     ("Deck export actual provider missing CLI is unavailable", DeckMissingCli),
     ("formats reset times", FormatsResetTime),
     ("formats absolute reset time in local timezone", FormatsAbsoluteResetTime),
@@ -200,7 +201,11 @@ static void DeckAtomicReplace()
             {
                 var poll = export.BeginPoll();
                 export.PublishSuccess(poll, response.RootElement, DateTimeOffset.UtcNow);
+                using (var published = ReadDeckFile(path))
+                    Equal("ready", published.RootElement.GetProperty("state").GetString());
                 export.Invalidate();
+                using (var invalid = ReadDeckFile(path))
+                    Equal("unavailable", invalid.RootElement.GetProperty("state").GetString());
             }
         }
         finally
@@ -210,6 +215,34 @@ static void DeckAtomicReplace()
         }
         Equal(1, Directory.GetFiles(dir.FullName).Length);
         True(File.Exists(path), "One complete export, no staging residue");
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void DeckHeldReader()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-deck-held-");
+    try
+    {
+        var path = Path.Combine(dir.FullName, DeckStatusExport.FileName);
+        using var export = new DeckStatusExport(dir.FullName);
+        using var held = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using var response = JsonDocument.Parse("""
+            {"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300}}}
+            """);
+        export.PublishSuccess(export.BeginPoll(), response.RootElement, DateTimeOffset.UtcNow);
+        using var current = ReadDeckFile(path);
+        Equal("ready", current.RootElement.GetProperty("state").GetString());
+        Equal(75m, current.RootElement.GetProperty("windows").GetProperty("five_hour")
+            .GetProperty("remaining_percent").GetDecimal());
+        // The pre-replacement open handle still refers to its old complete file.
+        using var previous = JsonDocument.Parse(held);
+        Equal("unavailable", previous.RootElement.GetProperty("state").GetString());
+        export.Invalidate();
+        using var invalidated = ReadDeckFile(path);
+        Equal("unavailable", invalidated.RootElement.GetProperty("state").GetString());
+        Equal(1, Directory.GetFiles(dir.FullName).Length);
     }
     finally { dir.Delete(recursive: true); }
 }

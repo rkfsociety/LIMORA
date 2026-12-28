@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 using System.Text.Json;
 
 namespace LIMORA.Services.Codex;
@@ -165,8 +168,6 @@ public sealed class DeckStatusExport : IDisposable
             Directory.CreateDirectory(_directory);
             if ((File.GetAttributes(_directory) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Export directory is a reparse point.");
-            if (File.Exists(_path) && (File.GetAttributes(_path) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Export path is a reparse point.");
             temporary = Path.Combine(_directory, $".deck-status-{Guid.NewGuid():N}.tmp");
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -176,15 +177,17 @@ public sealed class DeckStatusExport : IDisposable
             }
             // Same-directory rename/replace; readers see the previous or
             // completed JSON, never a partially rewritten status file.
-            File.Move(temporary, _path, overwrite: true);
+            ReplaceWithRetries(temporary);
             ownsTemporary = false;
             temporary = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logFailure?.Invoke(ex.GetType().Name);
-            // A failed replacement must not leave a ready file indefinitely.
-            // Best effort only; consumers also enforce their own freshness TTL.
+            // A reader/open-handle conflict must not remove the last complete
+            // document. Its original timestamp remains bounded by the consumer TTL.
+            if (IsTransientContention(ex)) return;
+            // Other failures: best effort invalidation, never indefinite freshness.
             try
             {
                 if (Directory.Exists(_directory) &&
@@ -202,5 +205,85 @@ public sealed class DeckStatusExport : IDisposable
                 catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
             }
         }
+    }
+    private static bool IsTransientContention(Exception ex) =>
+        (ex.HResult & 0xFFFF) is 5 or 32 or 33;
+
+    private void ReplaceWithRetries(string temporary)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if ((File.GetAttributes(_directory) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Export directory is a reparse point.");
+                try
+                {
+                    if ((File.GetAttributes(_path) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("Export path is a reparse point.");
+                }
+                catch (FileNotFoundException) { } // initial publication
+                if (OperatingSystem.IsWindows())
+                    ReplaceWindows(temporary, _path);
+                else
+                    File.Move(temporary, _path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 5 &&
+                (ex is IOException or UnauthorizedAccessException) && IsTransientContention(ex))
+            {
+                Thread.Sleep(10 << attempt); // at most 310 ms, no indefinite wait
+            }
+        }
+    }
+
+    // FILE_RENAME_INFO uses a variable UTF-16 filename after the native-aligned
+    // header. Use runtime offsets for both x64 and x86, including the union Flags.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct RenameInfo
+    {
+        public uint Flags;
+        public IntPtr RootDirectory;
+        public uint FileNameLength;
+        public char FileName;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess,
+        uint shareMode, IntPtr securityAttributes, uint creationDisposition,
+        uint flagsAndAttributes, IntPtr templateFile);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass,
+        byte[] information, uint bufferSize);
+
+    private static IOException NativeRenameError() =>
+        new("Atomic Windows export replacement failed.",
+            unchecked((int)(0x80070000u | (uint)Marshal.GetLastWin32Error())));
+
+    private static void ReplaceWindows(string source, string destination)
+    {
+        // Microsoft FILE_RENAME_INFORMATION: REPLACE_IF_EXISTS | POSIX_SEMANTICS
+        // allows existing reader handles to continue seeing the old file while
+        // subsequent opens see the new one. Never emulate this with delete/move.
+        const uint deleteAccess = 0x00010000;
+        const uint shareAll = 7;
+        const uint openExisting = 3;
+        const uint openReparsePoint = 0x00200000;
+        const int fileRenameInfoEx = 22;
+        using var handle = CreateFileW(source, deleteAccess, shareAll, IntPtr.Zero,
+            openExisting, openReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid) throw NativeRenameError();
+
+        var name = Encoding.Unicode.GetBytes(destination);
+        var lengthOffset = Marshal.OffsetOf<RenameInfo>(nameof(RenameInfo.FileNameLength)).ToInt32();
+        var nameOffset = Marshal.OffsetOf<RenameInfo>(nameof(RenameInfo.FileName)).ToInt32();
+        var buffer = new byte[Math.Max(Marshal.SizeOf<RenameInfo>(), nameOffset + name.Length + 2)];
+        BitConverter.GetBytes(3u).CopyTo(buffer, 0); // replace + POSIX flags
+        BitConverter.GetBytes((uint)name.Length).CopyTo(buffer, lengthOffset);
+        name.CopyTo(buffer, nameOffset);
+        if (!SetFileInformationByHandle(handle, fileRenameInfoEx, buffer, (uint)buffer.Length))
+            throw NativeRenameError();
     }
 }
