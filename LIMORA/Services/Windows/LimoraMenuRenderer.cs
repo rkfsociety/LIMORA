@@ -88,8 +88,14 @@ internal sealed class LimoraMenuRenderer : Forms.ToolStripRenderer
 
     protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
     {
-        e.TextColor = e.Item.Tag as string == "header" ? Mint : e.Item.Enabled ? Text : Muted;
-        base.OnRenderItemText(e);
+        int dpi = e.Item.Owner?.DeviceDpi ?? 96;
+        int left = Scale(e.Item.Tag as string == "header" ? 10 : 34, dpi);
+        int right = Scale(22, dpi);
+        var bounds = new Rectangle(left, 0, Math.Max(0, e.Item.Width - left - right), e.Item.Height);
+        var color = e.Item.Tag as string == "header" ? Mint : e.Item.Enabled ? Text : Muted;
+        Forms.TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, bounds, color,
+            Forms.TextFormatFlags.Left | Forms.TextFormatFlags.VerticalCenter |
+            Forms.TextFormatFlags.SingleLine | Forms.TextFormatFlags.NoPadding);
     }
 
     protected override void OnRenderArrow(Forms.ToolStripArrowRenderEventArgs e)
@@ -143,6 +149,9 @@ internal sealed class LimoraMenuItem : Forms.ToolStripMenuItem
     {
         var size = base.GetPreferredSize(constrainingSize);
         int dpi = Owner?.DeviceDpi ?? 96;
-        return new Size(size.Width, Math.Max(size.Height, LimoraMenuRenderer.Scale(32, dpi)));
+        var textSize = Forms.TextRenderer.MeasureText(Text, Font, Size.Empty,
+            Forms.TextFormatFlags.SingleLine | Forms.TextFormatFlags.NoPadding);
+        int width = textSize.Width + LimoraMenuRenderer.Scale(56, dpi);
+        return new Size(Math.Max(size.Width, width), Math.Max(size.Height, LimoraMenuRenderer.Scale(32, dpi)));
     }
 }
