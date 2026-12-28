@@ -16,6 +16,10 @@ var tests = new (string Name, Action Run)[]
     ("usedPercent 100 means 0% remaining", () => Equal(0, RateLimitParser.GetRemainingPercent(100))),
     ("parses primary and secondary buckets", ParsesPrimaryAndSecondary),
     ("finds windows across additional limit IDs", ParsesMultipleLimitIds),
+    ("Deck export uses exact ordinary Codex windows only", DeckWindows),
+    ("Deck export invalidates stale polls on failure or stop", DeckLifecycle),
+    ("Deck export replaces complete JSON atomically", DeckAtomicReplace),
+    ("Deck export actual provider missing CLI is unavailable", DeckMissingCli),
     ("formats reset times", FormatsResetTime),
     ("formats absolute reset time in local timezone", FormatsAbsoluteResetTime),
     ("omits rate window labels and shows concise reset dates", OmitsRateWindowLabels),
@@ -56,6 +60,180 @@ foreach (var test in tests)
 Console.WriteLine($"Passed {tests.Length} LIMORA tests.");
 if (args.Contains("--app-server-smoke", StringComparer.OrdinalIgnoreCase))
     await VerifyLocalAppServer();
+
+static IReadOnlyDictionary<string, decimal> ReadDeckWindows(string raw)
+{
+    using var doc = JsonDocument.Parse(raw);
+    return DeckStatusExport.ReadWindows(doc.RootElement);
+}
+
+static void DeckWindows()
+{
+    var windows = ReadDeckWindows("""
+        {"rateLimits":{"primary":{"usedPercent":27.5,"windowDurationMins":300},"secondary":{"usedPercent":100,"windowDurationMins":10080},"planType":"private"}
+        ,"rateLimitsByLimitId":{"extra":{"primary":{"usedPercent":1,"windowDurationMins":300}}},"account":"private"}
+        """);
+    Equal(2, windows.Count);
+    Equal(72.5m, windows["five_hour"]);
+    Equal(0m, windows["weekly"]);
+    windows = ReadDeckWindows("""
+        {"rateLimitsByLimitId":{"codex":{"secondary":{"usedPercent":0,"windowDurationMins":10080}},
+        "extra":{"primary":{"usedPercent":1,"windowDurationMins":300}}}}
+        """);
+    Equal(1, windows.Count);
+    Equal(100m, windows["weekly"]);
+    foreach (var raw in new[]
+    {
+        """{"rateLimits":{"primary":{"usedPercent":1},"secondary":{"usedPercent":1,"windowDurationMins":10000}}}""",
+        """{"rateLimits":{"primary":{"usedPercent":-1,"windowDurationMins":300},"secondary":{"usedPercent":101,"windowDurationMins":10080}}}""",
+        """{"rateLimits":{"primary":{"usedPercent":"0","windowDurationMins":300},"secondary":{"usedPercent":null,"windowDurationMins":10080}}}""",
+        """{"rateLimits":{"limitId":"other","primary":{"usedPercent":0,"windowDurationMins":300}}}""",
+        """{"rateLimitsByLimitId":{"other":{"primary":{"usedPercent":0,"windowDurationMins":300}}}}""",
+        """{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":300}},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":2,"windowDurationMins":300}}}}""",
+        """{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":300},"secondary":{"usedPercent":null,"windowDurationMins":300}}}""",
+        """{"rateLimits":{"primary":{"usedPercent":1,"UsedPercent":0,"windowDurationMins":300}}}""",
+        "{}"
+    }) Equal(0, ReadDeckWindows(raw).Count);
+    windows = ReadDeckWindows("""
+        {"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300}},
+        "rateLimitsByLimitId":{"codex":{"primary":{"windowDurationMins":300,"usedPercent":12}}}}
+        """);
+    Equal(88m, windows["five_hour"]);
+}
+
+static JsonDocument ReadDeckFile(string path)
+{
+    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+        FileShare.ReadWrite | FileShare.Delete);
+    return JsonDocument.Parse(stream);
+}
+
+static void DeckLifecycle()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-deck-");
+    try
+    {
+        var path = Path.Combine(dir.FullName, DeckStatusExport.FileName);
+        File.WriteAllText(path, """{"schema":1,"state":"ready","windows":{}}""");
+        using var export = new DeckStatusExport(dir.FullName);
+        void AssertUnavailable(DateTimeOffset expected)
+        {
+            using var doc = ReadDeckFile(path);
+            Equal("unavailable", doc.RootElement.GetProperty("state").GetString());
+            Equal(expected, doc.RootElement.GetProperty("observed_at_utc").GetDateTimeOffset());
+            Equal(0, doc.RootElement.GetProperty("windows").EnumerateObject().Count());
+        }
+        AssertUnavailable(DateTimeOffset.UnixEpoch);
+        var observed = new DateTimeOffset(2026, 12, 27, 21, 0, 0, TimeSpan.FromHours(2));
+        using var response = JsonDocument.Parse("""
+            {"rateLimits":{"primary":{"usedPercent":100,"windowDurationMins":300},"planType":"test-secret"},
+            "account":{"email":"test-only@example.invalid"}}
+            """);
+        var poll = export.BeginPoll();
+        export.PublishSuccess(poll, response.RootElement, observed);
+        using (var doc = ReadDeckFile(path))
+        {
+            var root = doc.RootElement;
+            Equal(1, root.GetProperty("schema").GetInt32());
+            Equal("ready", root.GetProperty("state").GetString());
+            Equal(4, root.EnumerateObject().Count());
+            var stamp = root.GetProperty("observed_at_utc").GetDateTimeOffset();
+            Equal(observed.ToUniversalTime(), stamp);
+            Equal(TimeSpan.Zero, stamp.Offset);
+            Equal(0m, root.GetProperty("windows").GetProperty("five_hour")
+                .GetProperty("remaining_percent").GetDecimal());
+            True(!root.GetRawText().Contains("test-secret"), "No account identity");
+            True(!root.GetRawText().Contains("example.invalid"), "No account details");
+        }
+        var pending = export.BeginPoll();
+        export.Invalidate();
+        AssertUnavailable(observed);
+        export.PublishSuccess(pending, response.RootElement, observed.AddMinutes(1));
+        AssertUnavailable(observed);
+        var next = export.BeginPoll();
+        export.PublishSuccess(next, response.RootElement, observed.AddMinutes(2));
+        var error = export.BeginPoll();
+        export.FailPoll(error);
+        AssertUnavailable(observed.AddMinutes(2));
+        export.PublishSuccess(error, response.RootElement, observed.AddMinutes(3));
+        AssertUnavailable(observed.AddMinutes(2));
+        var last = export.BeginPoll();
+        export.Dispose();
+        export.PublishSuccess(last, response.RootElement, observed.AddMinutes(4));
+        AssertUnavailable(observed.AddMinutes(2));
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void DeckAtomicReplace()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-deck-atomic-");
+    try
+    {
+        var path = Path.Combine(dir.FullName, DeckStatusExport.FileName);
+        using var export = new DeckStatusExport(dir.FullName);
+        using var response = JsonDocument.Parse("""
+            {"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300},
+            "secondary":{"usedPercent":50,"windowDurationMins":10080}}}
+            """);
+        using var firstRead = new ManualResetEventSlim();
+        using var stop = new CancellationTokenSource();
+        var reader = Task.Run(() =>
+        {
+            do
+            {
+                using var doc = ReadDeckFile(path);
+                var root = doc.RootElement;
+                Equal(1, root.GetProperty("schema").GetInt32());
+                var state = root.GetProperty("state").GetString();
+                if (state == "ready")
+                    Equal(2, root.GetProperty("windows").EnumerateObject().Count());
+                else
+                    Equal("unavailable", state);
+                firstRead.Set();
+            } while (!stop.IsCancellationRequested);
+        });
+        try
+        {
+            True(firstRead.Wait(TimeSpan.FromSeconds(5)), "Initial reader ready");
+            for (var i = 0; i < 20; i++)
+            {
+                var poll = export.BeginPoll();
+                export.PublishSuccess(poll, response.RootElement, DateTimeOffset.UtcNow);
+                export.Invalidate();
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            reader.GetAwaiter().GetResult();
+        }
+        Equal(1, Directory.GetFiles(dir.FullName).Length);
+        True(File.Exists(path), "One complete export, no staging residue");
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void DeckMissingCli()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-deck-cli-");
+    try
+    {
+        var observed = new DateTimeOffset(2026, 12, 27, 21, 0, 0, TimeSpan.Zero);
+        using var export = new DeckStatusExport(dir.FullName);
+        using var response = JsonDocument.Parse("""
+            {"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300}}}
+            """);
+        export.PublishSuccess(export.BeginPoll(), response.RootElement, observed);
+        using var provider = new CodexAppServerRateLimitProvider(null, new LocalLogger(), export);
+        provider.RefreshAsync().GetAwaiter().GetResult();
+        using var doc = ReadDeckFile(Path.Combine(dir.FullName, DeckStatusExport.FileName));
+        Equal("unavailable", doc.RootElement.GetProperty("state").GetString());
+        Equal(observed, doc.RootElement.GetProperty("observed_at_utc").GetDateTimeOffset());
+        True(!provider.HasCurrentSnapshot, "No live provider");
+    }
+    finally { dir.Delete(recursive: true); }
+}
 
 static void ParsesPrimaryAndSecondary()
 {

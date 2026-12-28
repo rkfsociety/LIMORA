@@ -84,7 +84,9 @@ public partial class App : System.Windows.Application
         if (executable is null)
             logger.Write("warning", "codex_cli_not_found", "No compatible local Codex CLI executable was found.");
 
-        var provider = new CodexAppServerRateLimitProvider(executable, logger);
+        var deckExport = new DeckStatusExport(settingsService.DirectoryPath,
+            reason => logger.Write("warning", "deck_status_export_failed", reason));
+        var provider = new CodexAppServerRateLimitProvider(executable, logger, deckExport);
         var tracker = new CodexWindowTracker(logger);
         var viewModel = new OverlayViewModel(settings);
         var overlay = new OverlayWindow(viewModel);

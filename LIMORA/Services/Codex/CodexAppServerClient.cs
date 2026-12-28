@@ -17,6 +17,7 @@ internal sealed class CodexAppServerClient(string executablePath, LocalLogger lo
     private bool _initialized;
 
     public event Action? RateLimitsUpdated;
+    public event Action? ConnectionLost;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -42,7 +43,12 @@ internal sealed class CodexAppServerClient(string executablePath, LocalLogger lo
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) OnOutput(e.Data); };
         process.ErrorDataReceived += (_, _) => { };
-        process.Exited += (_, _) => FailPending(new IOException("Codex app-server exited."));
+        process.Exited += (_, _) =>
+        {
+            if (!ReferenceEquals(_process, process)) return;
+            FailPending(new IOException("Codex app-server exited."));
+            ConnectionLost?.Invoke();
+        };
         if (!process.Start()) throw new InvalidOperationException("Could not start the Codex app-server.");
         _process = process;
         _stdin = process.StandardInput;
