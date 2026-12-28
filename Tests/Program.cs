@@ -37,6 +37,8 @@ var tests = new (string Name, Action Run)[]
     ("predicts only from consistent recent observations", Forecasts),
     ("analyzes history across cycles and missing samples", HistoryAnalytics),
     ("selects independent history limits and periods", HistoryPeriods),
+    ("handles multiple resets and long observation gaps", HistoryResetsAndGaps),
+    ("formats concise history countdowns in both languages", HistoryCountdowns),
     ("persists observations and sends alerts once", HistoryAndAlerts),
     ("reads history before and after a locked day", LockedHistoryDay),
     ("adjusts polling for inactivity and reset", RefreshCadence),
@@ -376,6 +378,44 @@ static void HistoryAnalytics()
     var empty = HistoryAnalysis.Analyze(points, now.AddHours(1), now.AddHours(2));
     True(empty.Minimum is null && empty.Last is null && empty.Forecast is null, "No invented data");
     True(HistoryAnalysis.Analyze(points, now.AddMinutes(-5), now.AddMinutes(11)).Forecast is null, "Stale forecast");
+}
+
+static void HistoryResetsAndGaps()
+{
+    var now = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    var first = now.AddMinutes(-70);
+    var second = now.AddMinutes(-40);
+    var next = now.AddHours(5);
+    Observation At(int minute, int remaining, DateTimeOffset reset) =>
+        new(now.AddMinutes(minute), "codex/primary/300", "5h", remaining, reset);
+    Observation[] points =
+    [
+        At(-90, 90, first), At(-75, 20, first), At(-65, 50, second), At(-45, 10, second),
+        At(-35, 90, next), At(-10, 70, next), At(-5, 65, next), At(0, 60, next)
+    ];
+    Equal(200, HistoryAnalysis.Analyze(points, now.AddHours(-2), now).Spent);
+    Equal(10, HistoryAnalysis.Analyze(points, now.AddHours(-2), now).Minimum!.Value);
+    True(UsageHistory.Estimate(points, now.AddMinutes(-10)) is null, "A long gap breaks the forecast");
+    var forecast = UsageHistory.Estimate(points, now)!;
+    Equal(60d, forecast.PointsPerHour);
+    Equal(TimeSpan.FromHours(1), forecast.TimeLeft);
+    // Chart periods may change the statistics, but the recent forecast stays the same.
+    foreach (var hours in new[] { 5, 24, 168 })
+    {
+        var statistics = HistoryAnalysis.Analyze(points, now.AddHours(-hours), now);
+        Equal(forecast, statistics.Forecast);
+    }
+}
+
+static void HistoryCountdowns()
+{
+    string Format(int minutes, bool ru) => LIMORA.Views.HistoryLimitCard.FormatDuration(TimeSpan.FromMinutes(minutes), ru);
+    Equal("4 ч", Format(240, true));
+    Equal("4 h", Format(240, false));
+    Equal("1 д 5 м", Format(1445, true));
+    Equal("1 d 2 h 3 m", Format(1563, false));
+    Equal("5 м", Format(5, true));
+    Equal("0 m", Format(-1, false));
 }
 
 static void HistoryPeriods()

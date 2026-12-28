@@ -24,10 +24,9 @@ public partial class HistoryLimitCard : UserControl
         Ring.Color = color;
         Ring.Value = last?.Remaining;
         Ring.InvalidateVisual();
-        Percent.Text = RemainingValue.Text = last is null ? "—" : $"{last.Remaining}%";
+        Percent.Text = last is null ? "—" : $"{last.Remaining}%";
         SpentValue.Text = last is null ? "—" : $"{100 - last.Remaining}%";
         RingCaption.Text = ru ? "остаток" : "remaining";
-        RemainingLabel.Text = ru ? "Остаток" : "Remaining";
         SpentLabel.Text = ru ? "Расход цикла" : "Cycle usage";
         ResetLabel.Text = ru ? "Сброс" : "Reset";
         ResetValue.Text = last?.Reset?.ToLocalTime().ToString("dd.MM HH:mm") ?? "—";
@@ -41,15 +40,18 @@ public partial class HistoryLimitCard : UserControl
             ? (_ru ? "через " : "in ") + FormatDuration(reset - now, _ru) : "—";
         if (stale) countdown = (_ru ? "Устаревший замер · " : "Stale sample · ") + countdown;
         Countdown.Text = countdown;
-        Percent.Opacity = RemainingValue.Opacity = stale ? .65 : 1;
+        Percent.Opacity = stale ? .65 : 1;
     }
 
-    internal static string FormatDuration(TimeSpan span, bool ru)
+    public static string FormatDuration(TimeSpan span, bool ru)
     {
         if (span < TimeSpan.Zero) span = TimeSpan.Zero;
         int minutes = (int)Math.Ceiling(span.TotalMinutes);
-        return minutes >= 1440 ? $"{minutes / 1440} {(ru ? "д" : "d")} {minutes % 1440 / 60} {(ru ? "ч" : "h")}"
-            : $"{minutes / 60} {(ru ? "ч" : "h")} {minutes % 60:00} {(ru ? "м" : "m")}";
+        var units = new System.Collections.Generic.List<string>();
+        if (minutes / 1440 > 0) units.Add($"{minutes / 1440} {(ru ? "д" : "d")}");
+        if (minutes % 1440 / 60 > 0) units.Add($"{minutes % 1440 / 60} {(ru ? "ч" : "h")}");
+        if (minutes % 60 > 0 || units.Count == 0) units.Add($"{minutes % 60} {(ru ? "м" : "m")}");
+        return string.Join(" ", units);
     }
 }
 

@@ -113,39 +113,49 @@ public sealed class HistoryChart : FrameworkElement
                 Label(dc, label, Math.Clamp(x - half, 0, Math.Max(0, ActualWidth - half * 2)), r.Bottom + 8, TextBrush);
             }
         }
-        if (_showWeekly) DrawSeries(dc, _weekly, WeeklyColor, r, 3.6);
-        if (_showFive) DrawSeries(dc, _five, FiveHourColor, r, 2);
+        if (_showWeekly) DrawSeries(dc, _weekly, WeeklyColor, r);
+        if (_showFive) DrawSeries(dc, _five, FiveHourColor, r);
         var labels = new List<(Observation Point, Color Color)>();
         if (_showWeekly && LastVisible(_weekly) is { } week) labels.Add((week, WeeklyColor));
         if (_showFive && LastVisible(_five) is { } five) labels.Add((five, FiveHourColor));
         labels.Sort((a, b) => b.Point.Remaining.CompareTo(a.Point.Remaining));
-        double previousY = double.NegativeInfinity, previousX = double.NegativeInfinity;
+        Rect? previousLabel = null;
         foreach (var (point, color) in labels)
         {
             double y = Y(point.Remaining, r);
             double labelX = Math.Min(X(point.At, r) + 6, ActualWidth - 54);
-            double labelY = Math.Abs(labelX - previousX) < 52 ? Math.Max(y, previousY + 21) : y;
-            labelY = Math.Min(labelY, r.Bottom + 8);
-            previousY = labelY;
-            previousX = labelX;
+            double labelY = Math.Clamp(y - 10, r.Top - 10, r.Bottom - 10);
+            var label = new Rect(labelX, labelY, 52, 20);
+            if (previousLabel is { } previous)
+            {
+                previous.Inflate(2, 2);
+                if (previous.IntersectsWith(label))
+                {
+                    double above = previous.Top - label.Height;
+                    double below = previous.Bottom;
+                    label.Y = above >= r.Top - 10 ? above : below;
+                }
+            }
+            previousLabel = label;
             var ink = Ink(color);
             dc.DrawEllipse(ink, null, new Point(X(point.At, r), y), 3.5, 3.5);
-            dc.DrawRoundedRectangle(PanelBrush, new Pen(ink, 1), new Rect(labelX, labelY - 10, 52, 20), 5, 5);
-            Label(dc, $"{point.Remaining}%", labelX + 5, labelY - 9, ink, 13);
+            dc.DrawRoundedRectangle(PanelBrush, new Pen(ink, 1), label, 5, 5);
+            Label(dc, $"{point.Remaining}%", label.X + 5, label.Y + 1, ink, 13);
         }
     }
 
     private Observation? LastVisible(Observation[] points) =>
         points.LastOrDefault(p => p.At >= _viewStart && p.At <= _viewEnd);
 
-    private void DrawSeries(DrawingContext dc, Observation[] points, Color color, Rect r, double thickness)
+    private void DrawSeries(DrawingContext dc, Observation[] points, Color color, Rect r)
     {
         if (points.Length == 0) return;
         var ink = Ink(color);
         var muted = Ink(Color.FromRgb((byte)(color.R * .58 + 12), (byte)(color.G * .58 + 19), (byte)(color.B * .58 + 24)));
+        const double thickness = 3;
         var pen = new Pen(ink, thickness) { LineJoin = PenLineJoin.Round };
         var mutedPen = new Pen(muted, thickness) { LineJoin = PenLineJoin.Round };
-        var fill = new LinearGradientBrush(Color.FromArgb(65, color.R, color.G, color.B),
+        var fill = new LinearGradientBrush(Color.FromArgb(42, color.R, color.G, color.B),
             Color.FromArgb(0, color.R, color.G, color.B), new Point(0, 0), new Point(0, 1));
         var area = new StreamGeometry();
         var normal = new StreamGeometry();

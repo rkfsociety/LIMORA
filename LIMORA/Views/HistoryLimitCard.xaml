@@ -27,17 +27,15 @@
     <Grid Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
      </Grid.RowDefinitions>
-     <TextBlock x:Name="RemainingLabel" Foreground="#C3D7E2" FontSize="12"/>
-     <TextBlock x:Name="RemainingValue" Grid.Column="1" FontWeight="SemiBold"/>
-     <TextBlock x:Name="SpentLabel" Grid.Row="1" Foreground="#C3D7E2" FontSize="12" Margin="0,2,0,0"/>
-     <TextBlock x:Name="SpentValue" Grid.Row="1" Grid.Column="1" FontWeight="SemiBold" Margin="0,2,0,0"/>
-     <Border Grid.Row="2" Grid.ColumnSpan="2" Height="1" Background="#385867" Margin="0,5"/>
-     <TextBlock x:Name="ResetLabel" Grid.Row="3" Foreground="#C3D7E2" FontSize="12"/>
-     <TextBlock x:Name="ResetValue" Grid.Row="3" Grid.Column="1" FontSize="12" FontWeight="SemiBold"/>
-     <TextBlock x:Name="Countdown" Grid.Row="4" Grid.ColumnSpan="2" Foreground="#A8C6D5" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
+     <TextBlock x:Name="SpentLabel" Foreground="#C3D7E2" FontSize="14" VerticalAlignment="Center"/>
+     <TextBlock x:Name="SpentValue" Grid.Column="1" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,0"/>
+     <Border Grid.Row="1" Grid.ColumnSpan="2" Height="1" Background="#385867" Margin="0,5"/>
+     <TextBlock x:Name="ResetLabel" Grid.Row="2" Foreground="#C3D7E2" FontSize="14" VerticalAlignment="Center"/>
+     <TextBlock x:Name="ResetValue" Grid.Row="2" Grid.Column="1" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0"/>
+     <TextBlock x:Name="Countdown" Grid.Row="3" Grid.ColumnSpan="2" Foreground="#A8C6D5" FontSize="13" Margin="0,3,0,0" TextWrapping="Wrap"/>
     </Grid>
    </Grid>
   </Grid>
