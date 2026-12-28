@@ -68,8 +68,17 @@ static void ParsesPrimaryAndSecondary()
     Equal("Неделя", snapshot.Windows[1].DisplayName);
     Equal("extra · 30 мин", LimitWindow.LocalizeName("extra · 30m"));
     Equal("custom", LimitWindow.LocalizeName("custom"));
-    Equal("Подробный", DisplayMode.Detailed.Title());
-    Equal("Обратный отсчёт", ResetFormat.Countdown.Title());
+    var culture = System.Globalization.CultureInfo.CurrentUICulture;
+    try
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo("ru-RU");
+        Equal("Подробный", DisplayMode.Detailed.Title());
+        Equal("Обратный отсчёт", ResetFormat.Countdown.Title());
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo("en-US");
+        Equal("Detailed", DisplayMode.Detailed.Title());
+        Equal("Countdown", ResetFormat.Countdown.Title());
+    }
+    finally { System.Globalization.CultureInfo.CurrentUICulture = culture; }
     Equal(73, snapshot.Windows[0].RemainingPercent);
     Equal("Week", snapshot.Windows[1].Label);
     Equal(41, snapshot.Windows[1].RemainingPercent);
