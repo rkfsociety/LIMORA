@@ -8,6 +8,18 @@ namespace LIMORA.Services.Windows;
 
 public sealed class TrayService : IDisposable
 {
+    private sealed class LimoraMenuColors : Forms.ProfessionalColorTable
+    {
+        private static Color Shade(int r, int g, int b) => Color.FromArgb(r, g, b);
+        public override Color ToolStripDropDownBackground => Shade(6, 27, 39);
+        public override Color ImageMarginGradientBegin => Shade(6, 27, 39);
+        public override Color ImageMarginGradientMiddle => Shade(6, 27, 39);
+        public override Color ImageMarginGradientEnd => Shade(6, 27, 39);
+        public override Color MenuItemSelected => Shade(18, 75, 73);
+        public override Color MenuItemBorder => Shade(74, 240, 176);
+        public override Color MenuBorder => Shade(49, 88, 106);
+        public override Color SeparatorDark => Shade(49, 88, 106);
+    }
     private readonly AppServices _services;
     private readonly Forms.NotifyIcon _icon;
     private readonly Forms.ToolStripMenuItem _showOverlayItem;
@@ -78,7 +90,11 @@ public sealed class TrayService : IDisposable
         var exitItem = new Forms.ToolStripMenuItem("Выход");
         exitItem.Click += (_, _) => System.Windows.Application.Current.Shutdown();
 
-        _menu = new Forms.ContextMenuStrip();
+        _menu = new Forms.ContextMenuStrip
+        {
+            Renderer = new Forms.ToolStripProfessionalRenderer(new LimoraMenuColors())
+        };
+        _menu.ForeColor = Color.FromArgb(241, 247, 250);
         _menu.Items.Add(new Forms.ToolStripMenuItem("LIMORA") { Enabled = false });
         _menu.Items.Add(new Forms.ToolStripSeparator());
         _menu.Items.Add(_showOverlayItem);

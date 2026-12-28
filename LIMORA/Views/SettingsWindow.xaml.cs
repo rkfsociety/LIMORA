@@ -7,6 +7,7 @@ using LIMORA.Models;
 using LIMORA.ViewModels;
 using LIMORA.Services.Settings;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace LIMORA.Views;
 
@@ -19,6 +20,9 @@ public partial class SettingsWindow : Window
 
     private readonly AppSettings _settings;
     private bool _manualOffsetsInitialized;
+    private string? _initialState;
+    private readonly bool _ru = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru";
+    private string Tr(string ru, string en) => _ru ? ru : en;
 
     private readonly OverlayViewModel _preview;
     private readonly List<(string Key, CheckBox Box)> _choices = [];
@@ -89,7 +93,63 @@ public partial class SettingsWindow : Window
         AddHandler(Slider.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>((_, _) => UpdatePreview()));
         AddHandler(CheckBox.CheckedEvent, new RoutedEventHandler((_, _) => UpdatePreview()));
         AddHandler(CheckBox.UncheckedEvent, new RoutedEventHandler((_, _) => UpdatePreview()));
+        AddHandler(RadioButton.CheckedEvent, new RoutedEventHandler((_, _) => UpdatePreview()));
+        VersionText.Text = "LIMORA v" + (typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "1.1.12");
+        if (!_ru) Localize(this);
         UpdatePreview();
+        _initialState = State();
+        DirtyText.Visibility = Visibility.Collapsed;
+    }
+
+    private string State() => string.Join("|", new object?[] {
+        DisplayModeBox.SelectedValue, FormatBox.SelectedValue, OverlayFontSizeSlider.Value,
+        ShowOverlayBox.IsChecked, TwoRowsBox.IsChecked, ShowResetTimeBox.IsChecked,
+        AutomaticPositionRadio.IsChecked, LeftPositionRadio.IsChecked, RightPositionRadio.IsChecked,
+        OffsetXBox.Text, OffsetYBox.Text, RefreshIntervalBox.Text, WarningThresholdBox.Text, CriticalThresholdBox.Text,
+        StartWithWindowsBox.IsChecked, AdaptiveBox.IsChecked, AlertsBox.IsChecked, ShortcutBox.IsChecked,
+        UpdatesBox.IsChecked, DefaultLimitsBox.IsChecked, NormalBox.Text, WarningBox.Text, CriticalBox.Text,
+        BackgroundBox.Text, OpacitySlider.Value, RadiusSlider.Value, SpacingSlider.Value,
+        string.Join(",", _choices.Select(c => c.Key + ":" + c.Box.IsChecked))
+    });
+
+    private static void Localize(DependencyObject root)
+    {
+        var translations = new Dictionary<string, string> {
+            ["◆  Настройки"] = "◆  Settings", ["Параметры приложения и лимитов"] = "Application and limit settings",
+            ["Основные"] = "General", ["Оформление и лимиты"] = "Appearance and limits",
+            ["Предпросмотр оверлея"] = "Overlay preview", ["▣  Отображение"] = "▣  Display",
+            ["Режим"] = "Mode", ["Размер текста (DIP)"] = "Text size (DIP)",
+            ["Показывать оверлей рядом с Codex"] = "Show overlay near Codex",
+            ["Лимиты в две строки"] = "Limits in two rows",
+            ["Время сброса в подробном и адаптивном режимах"] = "Reset time in detailed and adaptive modes",
+            ["⌖  Положение у поля ввода"] = "⌖  Position near input",
+            ["Авто"] = "Auto", ["Слева"] = "Left", ["Справа"] = "Right", ["Смещение (DIP)"] = "Offset (DIP)",
+            ["Калибровка в меню трея сохраняется для каждого монитора и размера окна."] = "Tray calibration is saved per monitor and window size.",
+            ["◇  Лимиты"] = "◇  Limits", ["Опрос лимитов (30–300 с)"] = "Limit polling (30–300 s)",
+            ["Предупреждение (%)"] = "Warning (%)", ["Критический порог (%)"] = "Critical threshold (%)",
+            ["▷  Запуск и фоновые задачи"] = "▷  Startup and background tasks",
+            ["Отслеживать Codex при входе в Windows"] = "Track Codex at Windows sign-in",
+            ["Учитывать активность и сбросы при опросе"] = "Adjust polling for activity and resets",
+            ["Уведомлять о расходе и восстановлении лимитов"] = "Notify about usage and recovery",
+            ["Ctrl + Alt + L — подробности на 8 секунд"] = "Ctrl + Alt + L — details for 8 seconds",
+            ["Автообновление с перезапуском"] = "Auto-update and restart",
+            ["Проверять новые версии каждые 5 минут"] = "Check for updates every 5 minutes",
+            ["Оформление"] = "Appearance", ["Время сброса"] = "Reset time", ["Цвета   ·   #RRGGBB"] = "Colors   ·   #RRGGBB",
+            ["Норма"] = "Normal", ["Критический"] = "Critical", ["Фон"] = "Background",
+            ["Непрозрачность (%)"] = "Opacity (%)", ["Скругление углов"] = "Corner radius", ["Интервал"] = "Spacing",
+            ["Видимые лимиты"] = "Visible limits",
+            ["Выбирать доступные лимиты автоматически"] = "Select available limits automatically",
+            ["Отключите автовыбор, чтобы отметить лимиты и изменить их порядок. При ручном выборе видны названия."] = "Disable automatic selection to choose and reorder limits. Names appear for manual selection.",
+            ["Отмена"] = "Cancel", ["Сохранить"] = "Save",
+            ["  •  Есть несохранённые изменения"] = "  •  Unsaved changes"
+        };
+        void Visit(DependencyObject item)
+        {
+            if (item is TextBlock t && translations.TryGetValue(t.Text, out var text)) t.Text = text;
+            if (item is ContentControl c && c.Content is string content && translations.TryGetValue(content, out var translated)) c.Content = translated;
+            foreach (var child in LogicalTreeHelper.GetChildren(item).OfType<DependencyObject>().ToArray()) Visit(child);
+        }
+        Visit(root);
     }
 
     private void OnGeneral(object sender, RoutedEventArgs e) => SetPage(false);
@@ -132,6 +192,7 @@ public partial class SettingsWindow : Window
 
     private bool UpdatePreview()
     {
+        if (_initialState is not null) DirtyText.Visibility = State() == _initialState ? Visibility.Collapsed : Visibility.Visible;
         LimitRows.IsEnabled = DefaultLimitsBox.IsChecked != true;
         _settings.LimitOrder = LimitRows.IsEnabled ? _choices.Where(c => c.Box.IsChecked == true).Select(c => c.Key).ToList() : [];
         if (new[] { NormalBox, WarningBox, CriticalBox, BackgroundBox }.Any(box => !AppSettings.ValidColor(box.Text)))
@@ -184,7 +245,7 @@ public partial class SettingsWindow : Window
     {
         var handle = new WindowInteropHelper(this).Handle;
         SetDwmAttribute(handle, DwmwaUseImmersiveDarkMode, 1);
-        SetDwmAttribute(handle, DwmwaCaptionColor, ToColorRef(0x18, 0x19, 0x1D));
+        SetDwmAttribute(handle, DwmwaCaptionColor, ToColorRef(0x05, 0x17, 0x21));
         SetDwmAttribute(handle, DwmwaTextColor, ToColorRef(0xF1, 0xF2, 0xF4));
         SetDwmAttribute(handle, DwmwaBorderColor, ToColorRef(0x35, 0x38, 0x40));
     }

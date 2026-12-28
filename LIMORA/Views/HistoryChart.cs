@@ -155,7 +155,7 @@ public sealed class HistoryChart : FrameworkElement
         const double thickness = 3;
         var pen = new Pen(ink, thickness) { LineJoin = PenLineJoin.Round };
         var mutedPen = new Pen(muted, thickness) { LineJoin = PenLineJoin.Round };
-        var fill = new LinearGradientBrush(Color.FromArgb(42, color.R, color.G, color.B),
+        var fill = new LinearGradientBrush(Color.FromArgb(24, color.R, color.G, color.B),
             Color.FromArgb(0, color.R, color.G, color.B), new Point(0, 0), new Point(0, 1));
         var area = new StreamGeometry();
         var normal = new StreamGeometry();
@@ -173,7 +173,13 @@ public sealed class HistoryChart : FrameworkElement
                 var ctx = quiet ? g : n;
                 if (active != ctx) { ctx.BeginFigure(from, false, false); active = ctx; }
                 ctx.LineTo(to, true, false);
-                a.LineTo(to, true, false);
+                if (quiet)
+                {
+                    a.LineTo(new Point(from.X, r.Bottom), true, false);
+                    a.BeginFigure(new Point(to.X, r.Bottom), true, true);
+                    a.LineTo(to, true, false);
+                }
+                else a.LineTo(to, true, false);
             }
             for (int i = 1; i < points.Length; i++)
             {
