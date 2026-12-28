@@ -109,9 +109,10 @@ internal sealed class LimoraMenuRenderer : Forms.ToolStripRenderer
     protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
     {
         int pad = Scale(10, e.ToolStrip?.DeviceDpi ?? 96);
-        var r = e.AffectedBounds;
+        int width = e.ToolStrip?.Width ?? 0;
+        int y = Scale(3, e.ToolStrip?.DeviceDpi ?? 96);
         using var pen = new Pen(Border);
-        e.Graphics.DrawLine(pen, r.Left + pad, r.Top + r.Height / 2, Math.Max(r.Left + pad, r.Right - pad), r.Top + r.Height / 2);
+        e.Graphics.DrawLine(pen, pad, y, Math.Max(pad, width - 2 * pad), y);
     }
 
     internal static void Apply(Forms.ToolStripDropDownMenu menu, LimoraMenuRenderer renderer)
