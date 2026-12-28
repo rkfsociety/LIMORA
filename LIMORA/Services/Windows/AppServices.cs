@@ -326,10 +326,10 @@ public sealed class AppServices : IDisposable
             }
 
             var executablePath = Environment.ProcessPath;
-            if (executablePath is null || !string.Equals(Path.GetFileName(executablePath), "LIMORA.exe", StringComparison.OrdinalIgnoreCase))
+            if (!installed || executablePath is null)
             {
                 System.Windows.MessageBox.Show(
-                    "Для установки обновлений запустите LIMORA.exe из официального релиза.",
+                    "Для установки обновлений запустите опубликованный LIMORA.exe. Он установится в папку LIMORA в AppData.",
                     "Обновления LIMORA", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
                 return;
             }

@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using LIMORA.Infrastructure;
 using LIMORA.Services.Codex;
 using LIMORA.Services.Settings;
+using LIMORA.Services.Updates;
 using LIMORA.Services.Windows;
 using LIMORA.ViewModels;
 using LIMORA.Views;
@@ -45,6 +46,9 @@ public partial class App : System.Windows.Application
             return;
         }
         var logger = new LocalLogger();
+        // A downloaded single-file release may have been renamed by the browser.
+        // Install it before taking either instance mutex, so an older running copy cannot block it.
+        if (TryRelaunchFromAppData(e, logger)) return;
         if (e.Args.Contains(WatcherArgument, StringComparer.OrdinalIgnoreCase) ||
             e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase))
         {
@@ -71,8 +75,6 @@ public partial class App : System.Windows.Application
             Shutdown();
             return;
         }
-
-        if (TryRelaunchFromAppData(e, logger)) return;
 
         StartWatcherProcess(logger);
 
@@ -127,9 +129,7 @@ public partial class App : System.Windows.Application
 #pragma warning disable IL3000 // Empty Assembly.Location identifies the published single-file executable.
         var isSingleFile = string.IsNullOrEmpty(typeof(App).Assembly.Location);
 #pragma warning restore IL3000
-        if (string.IsNullOrWhiteSpace(executablePath) ||
-            !string.Equals(Path.GetFileName(executablePath), "LIMORA.exe", StringComparison.OrdinalIgnoreCase) ||
-            !isSingleFile)
+        if (string.IsNullOrWhiteSpace(executablePath) || !isSingleFile)
             return false;
 
         var installDirectory = Path.Combine(
@@ -149,33 +149,21 @@ public partial class App : System.Windows.Application
                 ? parsedVersion
                 : new Version(0, 0);
 
-            if (installedVersion < sourceVersion)
+            var useInstalled = !UpdateService.IsNewerInstallation(sourceVersion, installedVersion);
+            if (!useInstalled)
             {
-                stagedPath = Path.Combine(installDirectory, $"LIMORA-{Guid.NewGuid():N}.tmp");
+                stagedPath = Path.Combine(installDirectory, $".LIMORA-install-{Guid.NewGuid():N}.exe");
                 File.Copy(executablePath, stagedPath);
-                File.Move(stagedPath, installedPath, overwrite: true);
-                stagedPath = null;
             }
-
-            var startInfo = new ProcessStartInfo(installedPath)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = installDirectory
-            };
-            foreach (var argument in new[] { WatcherArgument, "--startup", CodexSessionArgument })
-                if (e.Args.Contains(argument, StringComparer.OrdinalIgnoreCase))
-                    startInfo.ArgumentList.Add(argument);
-            startInfo.ArgumentList.Add(AppDataRelaunchArgument);
-
-            using var relaunched = Process.Start(startInfo);
-            if (relaunched is null)
-                throw new InvalidOperationException("Could not start LIMORA from its AppData installation.");
-
+            using var updater = new UpdateService();
+            updater.StartInstallAfterExit(stagedPath ?? installedPath, installedPath, Environment.ProcessId,
+                replaceRunningInstallation: true, useInstalled: useInstalled,
+                watcher: e.Args.Contains(WatcherArgument, StringComparer.OrdinalIgnoreCase),
+                startup: e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase),
+                codexSession: e.Args.Contains(CodexSessionArgument, StringComparer.OrdinalIgnoreCase));
+            stagedPath = null; // The helper owns the staged file now.
             TryCreateDesktopShortcut(installedPath, logger);
 
-            _mutex!.ReleaseMutex();
-            _ownsMutex = false;
             Shutdown();
             return true;
         }

@@ -23,6 +23,13 @@ var tests = new (string Name, Action Run)[]
     ("missing Codex CLI reports unavailable limits", MissingCodexCliReportsUnavailable),
     ("respects automatic update preferences and retry intervals", AutomaticUpdates),
     ("reuses only verified update downloads", CachedUpdate),
+    ("installs only newer downloaded releases", () =>
+    {
+        True(UpdateService.IsNewerInstallation(new Version(1, 1, 10, 0), new Version(1, 1, 9, 0)), "Newer release");
+        True(!UpdateService.IsNewerInstallation(new Version(1, 1, 9, 0), new Version(1, 1, 9, 0)), "Same release");
+        True(!UpdateService.IsNewerInstallation(new Version(1, 1, 8, 0), new Version(1, 1, 9, 0)), "Older release");
+        True(UpdateService.IsNewerInstallation(new Version(1, 1, 9, 0), new Version(0, 0)), "First installation");
+    }),
     ("round-trips settings", RoundTripsSettings),
     ("applies overlay font size settings", AppliesOverlayFontSizeSettings),
     ("renders per-limit colors, details and stale recovery", IndicatorStates),

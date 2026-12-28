@@ -24,6 +24,8 @@ public sealed class UpdateService : IDisposable
         ? new Version(version.Major, version.Minor, Math.Max(0, version.Build))
         : new Version(0, 0, 0);
 
+    public static bool IsNewerInstallation(Version source, Version installed) => source > installed;
+
     public static bool IsCheckDue(string marker, DateTime utcNow)
     {
         if (!File.Exists(marker)) return true;
@@ -122,7 +124,8 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    public void StartInstallAfterExit(string stagedPath, string executablePath, int processId, bool retryOnLock = false)
+    public void StartInstallAfterExit(string stagedPath, string executablePath, int processId, bool retryOnLock = false,
+        bool replaceRunningInstallation = false, bool useInstalled = false, bool watcher = false, bool startup = false, bool codexSession = false)
     {
         var scriptPath = Path.Combine(Path.GetTempPath(), $"LIMORA-update-{Guid.NewGuid():N}.ps1");
         File.WriteAllText(scriptPath, UpdaterScript, System.Text.Encoding.UTF8);
@@ -146,6 +149,11 @@ public sealed class UpdateService : IDisposable
         startInfo.ArgumentList.Add(executablePath);
         startInfo.ArgumentList.Add(stagedPath);
         if (retryOnLock) startInfo.ArgumentList.Add("-RetryOnLock");
+        if (replaceRunningInstallation) startInfo.ArgumentList.Add("-ReplaceRunningInstallation");
+        if (useInstalled) startInfo.ArgumentList.Add("-UseInstalled");
+        if (watcher) startInfo.ArgumentList.Add("-Watcher");
+        if (startup) startInfo.ArgumentList.Add("-Startup");
+        if (codexSession) startInfo.ArgumentList.Add("-CodexSession");
 
         try
         {
@@ -170,26 +178,66 @@ public sealed class UpdateService : IDisposable
     }
 
     private const string UpdaterScript = """
-        param([int]$ProcessId, [string]$ExecutablePath, [string]$StagedPath, [switch]$RetryOnLock)
+        param([int]$ProcessId, [string]$ExecutablePath, [string]$StagedPath, [switch]$RetryOnLock,
+            [switch]$ReplaceRunningInstallation, [switch]$UseInstalled, [switch]$Watcher, [switch]$Startup, [switch]$CodexSession)
         $ErrorActionPreference = 'Stop'
         $gate = $null
+        $installLock = $null
+        $ownsLock = $false
         $marker = Join-Path (Split-Path -Parent $ExecutablePath) 'last-update-check'
         try {
-            $gate = [Threading.EventWaitHandle]::new($true, 'ManualReset', 'Local\LIMORA-Installing')
+            $installLock = [Threading.Mutex]::new($false, 'Local\LIMORA-Install-Writer')
+            try { $ownsLock = $installLock.WaitOne(30000) }
+            catch [Threading.AbandonedMutexException] { $ownsLock = $true }
+            if (!$ownsLock) { throw [TimeoutException]::new('Другой установщик LIMORA ещё работает.') }
+            if (!$UseInstalled) { $gate = [Threading.EventWaitHandle]::new($true, 'ManualReset', 'Local\LIMORA-Installing') }
+            $replace = !$UseInstalled
+            if ($ReplaceRunningInstallation) {
+                # The downloaded executable must exit before its installed copy is replaced.
+                $deadline = [Diagnostics.Stopwatch]::StartNew()
+                while (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
+                    if ($deadline.Elapsed.TotalSeconds -ge 10) { throw [TimeoutException]::new('LIMORA не завершила работу.') }
+                    Start-Sleep -Milliseconds 200
+                }
+                if ($replace -and (Test-Path -LiteralPath $ExecutablePath)) {
+                    $sourceVersion = [version][Diagnostics.FileVersionInfo]::GetVersionInfo($StagedPath).FileVersion
+                    $targetVersion = [version][Diagnostics.FileVersionInfo]::GetVersionInfo($ExecutablePath).FileVersion
+                    $replace = $sourceVersion -gt $targetVersion
+                }
+                # A browser-renamed copy can also own the LIMORA instance mutex.
+                # Restrict termination to this session and the LIMORA executable identity.
+                $sessionId = (Get-Process -Id $PID).SessionId
+                foreach ($process in @(Get-Process -ErrorAction SilentlyContinue)) {
+                    try {
+                        if ($process.SessionId -ne $sessionId) { continue }
+                        $path = $process.Path
+                        if (!$path -or (!$replace -and $path -ieq $ExecutablePath)) { continue }
+                        $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo($path)
+                    }
+                    catch { continue } # Protected or already exited process.
+                    if ($path -ieq $ExecutablePath -or
+                        ($identity.ProductName -eq 'LIMORA' -and $identity.OriginalFilename -eq 'LIMORA.dll')) {
+                        Stop-Process -Id $process.Id -Force -ErrorAction Stop
+                    }
+                }
+            }
             # Both watcher entry points exit on their next tick. Wait for the image to be unmapped.
             $deadline = [Diagnostics.Stopwatch]::StartNew()
-            do {
+            while ($replace) {
                 $running = @(Get-Process -Name LIMORA -ErrorAction SilentlyContinue |
                     Where-Object { $_.Id -eq $ProcessId -or $_.Path -ieq $ExecutablePath })
                 if (!$running.Count) { break }
                 if ($deadline.Elapsed.TotalSeconds -ge 10) { throw [TimeoutException]::new('LIMORA не завершила работу.') }
                 Start-Sleep -Milliseconds 200
-            } while ($true)
+            }
             $backup = "$StagedPath.bak"
             # Windows may still hold an image or scan handle after process exit.
-            for ($attempt = 0; ; $attempt++) {
+            for ($attempt = 0; $replace; $attempt++) {
                 try {
-                    [System.IO.File]::Replace($StagedPath, $ExecutablePath, $backup)
+                    if (Test-Path -LiteralPath $ExecutablePath) {
+                        [System.IO.File]::Replace($StagedPath, $ExecutablePath, $backup)
+                    }
+                    else { [System.IO.File]::Move($StagedPath, $ExecutablePath) }
                     break
                 }
                 catch {
@@ -199,7 +247,8 @@ public sealed class UpdateService : IDisposable
                     Start-Sleep -Milliseconds 500
                 }
             }
-            Remove-Item -LiteralPath $backup -Force -ErrorAction Continue
+            if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force -ErrorAction Continue }
+            if (!$replace -and !$UseInstalled) { Remove-Item -LiteralPath $StagedPath -Force -ErrorAction Continue }
             if ($RetryOnLock) { [IO.File]::WriteAllText($marker, '') }
         }
         catch {
@@ -220,7 +269,16 @@ public sealed class UpdateService : IDisposable
         }
         finally {
             if ($gate) { $gate.Dispose() }
-            if (Test-Path -LiteralPath $ExecutablePath) { Start-Process -FilePath $ExecutablePath }
+            if ($ownsLock) { $installLock.ReleaseMutex() }
+            if ($installLock) { $installLock.Dispose() }
+            $launchArgs = @()
+            if ($Watcher) { $launchArgs += '--watcher' }
+            if ($Startup) { $launchArgs += '--startup' }
+            if ($CodexSession) { $launchArgs += '--codex-session' }
+            if ($ownsLock -and (Test-Path -LiteralPath $ExecutablePath)) {
+                if ($launchArgs.Count) { Start-Process -FilePath $ExecutablePath -ArgumentList $launchArgs }
+                else { Start-Process -FilePath $ExecutablePath }
+            }
             Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
         }
         """;
