@@ -29,13 +29,15 @@ public sealed class TrayService : IDisposable
     {
         _services = services;
         _preview = preview;
-        _showOverlayItem = Item(L("Показывать лимиты", "Show limits")) { CheckOnClick = true };
+        _showOverlayItem = Item(L("Показывать лимиты", "Show limits"));
+        _showOverlayItem.CheckOnClick = true;
         _showOverlayItem.Click += (_, _) => _services.ToggleOverlay();
 
         var displayMenu = Item(L("Режим отображения", "Display mode"), "display");
         foreach (var mode in Enum.GetValues<DisplayMode>())
         {
-            var item = Item(mode.Title()) { CheckOnClick = true };
+            var item = Item(mode.Title());
+            item.CheckOnClick = true;
             item.Click += (_, _) => _services.SetDisplayMode(mode);
             _displayItems[mode] = item;
             displayMenu.DropDownItems.Add(item);
@@ -78,7 +80,8 @@ public sealed class TrayService : IDisposable
         settingsItem.Click += (_, _) => _services.ShowSettings();
         _checkForUpdatesItem = Item(L("Проверить обновления", "Check for updates"), "update");
         _checkForUpdatesItem.Click += CheckForUpdates;
-        _startWithWindowsItem = Item(L("Запускать вместе с Windows", "Start with Windows")) { CheckOnClick = true };
+        _startWithWindowsItem = Item(L("Запускать вместе с Windows", "Start with Windows"));
+        _startWithWindowsItem.CheckOnClick = true;
         _startWithWindowsItem.Click += (_, _) => _services.SetStartWithWindows(_startWithWindowsItem.Checked);
         var exitItem = Item(L("Выход", "Exit"), "exit");
         exitItem.Click += (_, _) => System.Windows.Application.Current.Shutdown();

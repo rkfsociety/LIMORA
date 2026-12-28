@@ -98,7 +98,7 @@ internal sealed class LimoraMenuRenderer : Forms.ToolStripRenderer
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float x = r.Left + r.Width / 2f, y = r.Top + r.Height / 2f;
-        float s = (e.ToolStrip?.DeviceDpi ?? 96) / 96f;
+        float s = (e.Item?.Owner?.DeviceDpi ?? 96) / 96f;
         using var pen = new Pen(e.Item?.Enabled == false ? Muted : Text, 1.7f * s)
         { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         g.DrawLines(pen, [new PointF(x - 2 * s, y - 4 * s), new PointF(x + 2 * s, y), new PointF(x - 2 * s, y + 4 * s)]);
@@ -108,9 +108,10 @@ internal sealed class LimoraMenuRenderer : Forms.ToolStripRenderer
 
     protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
     {
-        int pad = Scale(10, e.Item.Owner?.DeviceDpi ?? 96);
+        int pad = Scale(10, e.ToolStrip?.DeviceDpi ?? 96);
+        var r = e.AffectedBounds;
         using var pen = new Pen(Border);
-        e.Graphics.DrawLine(pen, pad, e.Item.Height / 2, Math.Max(pad, e.Item.Width - pad), e.Item.Height / 2);
+        e.Graphics.DrawLine(pen, r.Left + pad, r.Top + r.Height / 2, Math.Max(r.Left + pad, r.Right - pad), r.Top + r.Height / 2);
     }
 
     internal static void Apply(Forms.ToolStripDropDownMenu menu, LimoraMenuRenderer renderer)
