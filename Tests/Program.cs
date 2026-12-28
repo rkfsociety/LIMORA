@@ -362,6 +362,10 @@ static void HistoryAnalytics()
     True(!HistoryAnalysis.Connected(points[1], points[2]), "Do not connect across resets");
     True(!HistoryAnalysis.Connected(points[0], points[1] with { At = now.AddMinutes(-19) }), "Do not connect gaps");
     True(HistoryAnalysis.ObservedReset(points[3], points[4]) is null, "Future reset is not observed");
+    True(HistoryAnalysis.ObservedReset(points[3], points[4] with { Remaining = 100 }) is null,
+        "An increase within the same cycle is not a reset");
+    True(HistoryAnalysis.ObservedReset(points[3] with { Reset = null },
+        points[4] with { Remaining = 100, Reset = null }) is null, "Unknown cycles do not imply a reset");
     var empty = HistoryAnalysis.Analyze(points, now.AddHours(1), now.AddHours(2));
     True(empty.Minimum is null && empty.Last is null && empty.Forecast is null, "No invented data");
     True(HistoryAnalysis.Analyze(points, now.AddMinutes(-5), now.AddMinutes(11)).Forecast is null, "Stale forecast");

@@ -62,7 +62,7 @@
    </Setter>
   </Style>
   <Style x:Key="Muted" TargetType="TextBlock">
-   <Setter Property="Foreground" Value="#A9C6D5"/><Setter Property="FontSize" Value="12"/>
+   <Setter Property="Foreground" Value="#D0E2EB"/><Setter Property="FontSize" Value="14"/>
   </Style>
  </Window.Resources>
  <Grid>
@@ -126,14 +126,14 @@
       <Border Background="#0C2936" BorderBrush="#31586A" BorderThickness="1" CornerRadius="8" Padding="9,6" Margin="0,0,5,0">
        <StackPanel>
         <TextBlock x:Name="WeeklyAnalyticsTitle" Foreground="#4AF0B0" FontWeight="SemiBold" FontSize="13"/>
-        <TextBlock x:Name="WeeklyStats" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        <TextBlock x:Name="WeeklyStats" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0"/>
         <TextBlock x:Name="WeeklyForecast" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
        </StackPanel>
       </Border>
       <Border Grid.Column="1" Background="#0C2936" BorderBrush="#31586A" BorderThickness="1" CornerRadius="8" Padding="9,6" Margin="5,0,0,0">
        <StackPanel>
         <TextBlock x:Name="FiveAnalyticsTitle" Foreground="#35C8FF" FontWeight="SemiBold" FontSize="13"/>
-        <TextBlock x:Name="FiveStats" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        <TextBlock x:Name="FiveStats" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0"/>
         <TextBlock x:Name="FiveForecast" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
        </StackPanel>
       </Border>

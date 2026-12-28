@@ -20,8 +20,8 @@
     <Grid Width="82" Height="82" VerticalAlignment="Center" HorizontalAlignment="Left">
      <local:HistoryRing x:Name="Ring"/>
      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-      <TextBlock x:Name="Percent" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-      <TextBlock x:Name="RingCaption" FontSize="10" Foreground="#BDD5E2" HorizontalAlignment="Center"/>
+      <TextBlock x:Name="Percent" FontSize="25" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
+      <TextBlock x:Name="RingCaption" FontSize="11" Foreground="#D7E8F0" HorizontalAlignment="Center"/>
      </StackPanel>
     </Grid>
     <Grid Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">

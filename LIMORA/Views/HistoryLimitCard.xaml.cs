@@ -38,19 +38,18 @@ public partial class HistoryLimitCard : UserControl
     {
         bool stale = _last is not null && (now - _last.At > TimeSpan.FromMinutes(10) || _last.Reset <= now);
         string countdown = _last?.Reset is { } reset && reset > now
-            ? (_ru ? "через " : "in ") + FormatDuration(reset - now) : "—";
+            ? (_ru ? "через " : "in ") + FormatDuration(reset - now, _ru) : "—";
         if (stale) countdown = (_ru ? "Устаревший замер · " : "Stale sample · ") + countdown;
         Countdown.Text = countdown;
         Percent.Opacity = RemainingValue.Opacity = stale ? .65 : 1;
     }
 
-    internal static string FormatDuration(TimeSpan span)
+    internal static string FormatDuration(TimeSpan span, bool ru)
     {
         if (span < TimeSpan.Zero) span = TimeSpan.Zero;
         int minutes = (int)Math.Ceiling(span.TotalMinutes);
-        bool ru = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru";
-        return minutes >= 1440 ? $"{minutes / 1440}{(ru ? "д" : "d")} {minutes % 1440 / 60}{(ru ? "ч" : "h")}"
-            : $"{minutes / 60}{(ru ? "ч" : "h")} {minutes % 60:00}{(ru ? "м" : "m")}";
+        return minutes >= 1440 ? $"{minutes / 1440} {(ru ? "д" : "d")} {minutes % 1440 / 60} {(ru ? "ч" : "h")}"
+            : $"{minutes / 60} {(ru ? "ч" : "h")} {minutes % 60:00} {(ru ? "м" : "m")}";
     }
 }
 

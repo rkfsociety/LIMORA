@@ -36,7 +36,7 @@ public static class HistoryAnalysis
         if (a.Key != b.Key || b.At <= a.At) return null;
         if (a.Reset is { } reset && reset > a.At && reset <= b.At && a.Reset != b.Reset)
             return reset;
-        if (b.Remaining > a.Remaining && (a.Reset != b.Reset || b.Remaining == 100))
+        if (b.Remaining > a.Remaining && b.Reset is not null && a.Reset != b.Reset)
             return b.At;
         return null;
     }

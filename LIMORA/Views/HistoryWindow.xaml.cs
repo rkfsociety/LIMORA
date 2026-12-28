@@ -82,8 +82,9 @@ public partial class HistoryWindow : Window
         var last = weeklyAll.Concat(fiveAll).OrderByDescending(o => o.At).FirstOrDefault();
         Footer.Text = last is null ? (_ru ? "Нет замеров. Откройте Codex для сбора истории." : "No samples. Keep Codex visible to collect history.")
             : (_ru ? "Последний замер: " : "Last sample: ") + last.At.ToLocalTime().ToString("dd.MM HH:mm")
-                + (_ru ? "  ·  Пунктир отмечает наблюдаемые сбросы." : "  ·  Dashed lines mark observed resets.");
-        Chart.SetData(weekly, five, start, now, WeeklyLegend.IsChecked == true, FiveLegend.IsChecked == true, _ru);
+            + (_ru ? "  ·  Пунктир — сбросы. Колесо — масштаб, перетаскивание — сдвиг, двойной щелчок — сброс масштаба."
+                : "  ·  Dashes mark resets. Scroll to zoom, drag to pan, double-click to reset.");
+        Chart.SetData(weeklyAll, fiveAll, start, now, WeeklyLegend.IsChecked == true, FiveLegend.IsChecked == true, _ru);
     }
 
     private void SetAnalytics(Observation[] selected, Observation[] all, DateTimeOffset start, DateTimeOffset now,
@@ -97,8 +98,10 @@ public partial class HistoryWindow : Window
         forecast.Text = last?.Remaining == 0 ? (_ru ? "Лимит исчерпан" : "Limit exhausted") :
             estimate is null || last is null
                 ? (_ru ? "Для прогноза нужны 10 мин и два снижения" : "Forecast needs 10 min and two drops")
-                : (_ru ? "Прогноз: " : "Forecast: ") + (last.At + estimate.TimeLeft).ToLocalTime().ToString("dd.MM HH:mm")
-                    + (estimate.AtRisk ? (_ru ? " · до сброса" : " · before reset") : "");
+                : last.Reset is not null && !estimate.AtRisk
+                    ? (_ru ? "По прогнозу не исчерпается до сброса" : "Not expected to run out before reset")
+                    : (_ru ? "Прогноз: " : "Forecast: ") + (last.At + estimate.TimeLeft).ToLocalTime().ToString("dd.MM HH:mm")
+                        + (estimate.AtRisk ? (_ru ? " · до сброса" : " · before reset") : "");
     }
 
     private void SetPeriodButtons()
