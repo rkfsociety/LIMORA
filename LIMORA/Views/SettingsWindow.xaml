@@ -189,7 +189,7 @@
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
       <Button Content="Отмена" Width="120" Margin="0,0,10,0" Click="OnCancel"/>
-      <Button x:Name="SaveButton" Content="Сохранить" Width="120" IsDefault="True" Style="{StaticResource AccentButton}" Click="OnSave"/>
+      <Button x:Name="SaveButton" Content="Сохранить" Width="120" IsDefault="True" Style="{StaticResource PrimaryButtonStyle}" Click="OnSave"/>
       </StackPanel>
     </DockPanel>
   </Grid>
