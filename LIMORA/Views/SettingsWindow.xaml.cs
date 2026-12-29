@@ -67,10 +67,10 @@ public partial class SettingsWindow : Window
         DisplayModeBox.SelectedValue = _settings.DisplayMode;
         LayoutBox.ItemsSource = Enum.GetValues<PanelLayout>().Select(value => new { Value = value, Title = value.Title() });
         LayoutBox.SelectedValue = _settings.Layout;
-        AutomaticPositionRadio.IsChecked = _settings.AutomaticPosition;
+        AutomaticPositionBox.IsChecked = _settings.AutomaticPosition;
         AllowMoveBox.IsChecked = _settings.AllowMove;
-        LeftPositionRadio.IsChecked = !_settings.AutomaticPosition && _settings.Anchor == OverlayAnchor.BottomLeft;
-        RightPositionRadio.IsChecked = !_settings.AutomaticPosition && _settings.Anchor == OverlayAnchor.BottomRight;
+        LeftPositionRadio.IsChecked = _settings.Anchor == OverlayAnchor.BottomLeft;
+        RightPositionRadio.IsChecked = _settings.Anchor == OverlayAnchor.BottomRight;
         ShowOverlayBox.IsChecked = _settings.ShowOverlay;
         ShowResetTimeBox.IsChecked = _settings.ShowResetTime;
         OverlayFontSizeSlider.Value = _settings.OverlayFontSize;
@@ -80,10 +80,17 @@ public partial class SettingsWindow : Window
         WarningThresholdBox.Text = _settings.WarningThreshold.ToString(CultureInfo.InvariantCulture);
         CriticalThresholdBox.Text = _settings.CriticalThreshold.ToString(CultureInfo.InvariantCulture);
         StartWithWindowsBox.IsChecked = _settings.StartWithWindows;
-        AutomaticPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(false);
-        LeftPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(true);
-        RightPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(true);
-        AutomaticPositionRadio.Unchecked += (_, _) => SetManualFieldsEnabled(true);
+        AutomaticPositionBox.Checked += (_, _) =>
+        {
+            AllowMoveBox.IsChecked = false;
+            SetManualFieldsEnabled(false);
+        };
+        AutomaticPositionBox.Unchecked += (_, _) => SetManualFieldsEnabled(true);
+        AllowMoveBox.Checked += (_, _) =>
+        {
+            if (AutomaticPositionBox.IsChecked == true)
+                AutomaticPositionBox.IsChecked = false;
+        };
         SetManualFieldsEnabled(!_settings.AutomaticPosition);
         GeneralButton.IsEnabled = false;
         AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdatePreview()));
@@ -102,7 +109,7 @@ public partial class SettingsWindow : Window
     private string State() => string.Join("|", new object?[] {
         DisplayModeBox.SelectedValue, LayoutBox.SelectedValue, FormatBox.SelectedValue, OverlayFontSizeSlider.Value,
         ShowOverlayBox.IsChecked, ShowResetTimeBox.IsChecked,
-        AutomaticPositionRadio.IsChecked, AllowMoveBox.IsChecked, LeftPositionRadio.IsChecked, RightPositionRadio.IsChecked,
+        AutomaticPositionBox.IsChecked, AllowMoveBox.IsChecked, LeftPositionRadio.IsChecked, RightPositionRadio.IsChecked,
         OffsetXBox.Text, OffsetYBox.Text, RefreshIntervalBox.Text, WarningThresholdBox.Text, CriticalThresholdBox.Text,
         StartWithWindowsBox.IsChecked, AdaptiveBox.IsChecked, AlertsBox.IsChecked, ShortcutBox.IsChecked,
         UpdatesBox.IsChecked, DefaultLimitsBox.IsChecked, NormalBox.Text, WarningBox.Text, CriticalBox.Text,
@@ -121,7 +128,7 @@ public partial class SettingsWindow : Window
             ["Время сброса при остатке ниже 20% и в подробном режиме"] = "Reset time below 20% and in detailed mode",
             ["⌖  Положение окна"] = "⌖  Window position",
             ["Разрешить перемещение мышью (позиция сохраняется)"] = "Allow dragging with mouse (position is saved)",
-            ["Авто к полю ввода"] = "Auto near input", ["Слева"] = "Left", ["Справа"] = "Right", ["Смещение (DIP)"] = "Offset (DIP)",
+            ["Привязка к полю ввода (композеру)"] = "Anchor to input field (composer)", ["Слева"] = "Left", ["Справа"] = "Right", ["Смещение (DIP)"] = "Offset (DIP)",
             ["При включённом перемещении перетащите панель мышью — новое место сохранится автоматически для каждого окна, монитора и размера."] = "When moving is enabled, drag the panel with the mouse; its position is saved automatically per app, monitor, and window size.",
             ["◇  Лимиты"] = "◇  Limits", ["Опрос лимитов (30–300 с)"] = "Limit polling (30–300 s)",
             ["Предупреждение (%)"] = "Warning (%)", ["Критический порог (%)"] = "Critical threshold (%)",
@@ -235,7 +242,8 @@ public partial class SettingsWindow : Window
             OffsetYBox.Text = "0";
             _manualOffsetsInitialized = true;
         }
-        AllowMoveBox.IsEnabled = enabled;
+        LeftPositionRadio.IsEnabled = enabled;
+        RightPositionRadio.IsEnabled = enabled;
         OffsetXBox.IsEnabled = enabled;
         OffsetYBox.IsEnabled = enabled;
     }
@@ -274,7 +282,7 @@ public partial class SettingsWindow : Window
         _settings.Notifications = AlertsBox.IsChecked == true;
         _settings.DetailShortcut = ShortcutBox.IsChecked == true;
         _settings.AdaptiveRefresh = AdaptiveBox.IsChecked == true;
-        _settings.AutomaticPosition = AutomaticPositionRadio.IsChecked == true;
+        _settings.AutomaticPosition = AutomaticPositionBox.IsChecked == true;
         _settings.AllowMove = !_settings.AutomaticPosition && AllowMoveBox.IsChecked == true;
         if (LeftPositionRadio.IsChecked == true) _settings.Anchor = OverlayAnchor.BottomLeft;
         else if (RightPositionRadio.IsChecked == true) _settings.Anchor = OverlayAnchor.BottomRight;

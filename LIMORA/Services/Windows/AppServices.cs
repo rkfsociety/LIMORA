@@ -286,8 +286,13 @@ public sealed class AppServices : IDisposable
             Position(state, null);
     }
 
-    public void SetAutomaticPosition()
+    public void SetAutomaticPosition(bool enabled = true)
     {
+        if (!enabled)
+        {
+            DisableAutomaticPosition();
+            return;
+        }
         Settings.AutomaticPosition = true;
         Settings.AllowMove = false;
         IsCalibrating = false;
@@ -304,6 +309,26 @@ public sealed class AppServices : IDisposable
             _composerTimer.Start();
             _ = SearchForComposerAsync(state, _positionRevision);
         }
+    }
+
+    private void DisableAutomaticPosition()
+    {
+        if (!Settings.AutomaticPosition) return;
+        _composerTimer.Stop();
+        _composerRelative = null;
+        _composerRetries = 0;
+        _positionRevision++;
+        if (_overlay.IsVisible && IsTargetVisible &&
+            WindowsNative.GetWindowRect(new System.Windows.Interop.WindowInteropHelper(_overlay).Handle, out var rect))
+        {
+            SaveCalibration(rect.Left, rect.Top);
+            return;
+        }
+        Settings.AutomaticPosition = false;
+        RememberPosition();
+        SaveSettings();
+        if (_latestState is { IsMinimized: false } state)
+            Position(state, null);
     }
 
     public void SetStartWithWindows(bool enabled)
@@ -444,6 +469,8 @@ public sealed class AppServices : IDisposable
 
     public void SetAllowMove(bool enabled)
     {
+        if (enabled && Settings.AutomaticPosition)
+            DisableAutomaticPosition();
         Settings.AllowMove = enabled;
         IsCalibrating = enabled;
         _viewModel.IsCalibrating = enabled;

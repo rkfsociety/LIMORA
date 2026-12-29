@@ -31,7 +31,7 @@ public static class OverlayPositionCalculator
         }
         else
         {
-            var anchor = CalculateAnchorPosition(window, overlay, settings.Anchor, composer);
+            var anchor = CalculateAnchorPosition(window, overlay, settings.Anchor);
             x = anchor.X;
             x += (int)Math.Round(settings.OffsetX * scale);
             y = anchor.Y + (int)Math.Round(settings.OffsetY * scale);

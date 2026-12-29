@@ -53,10 +53,10 @@ public sealed class TrayService : IDisposable
         }
 
         var positionMenu = Item(L("Положение", "Position"), "position");
-        _automaticPositionItem = Item(L("Авто к полю ввода", "Auto near input"), "radio");
+        _automaticPositionItem = Item(L("Привязка к полю ввода", "Anchor to input field"));
         _automaticPositionItem.Click += (_, _) =>
         {
-            _services.SetAutomaticPosition();
+            _services.SetAutomaticPosition(!_services.Settings.AutomaticPosition);
             SyncPositionMenuState();
         };
         positionMenu.DropDownItems.Add(_automaticPositionItem);

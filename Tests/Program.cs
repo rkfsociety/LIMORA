@@ -827,6 +827,7 @@ static void ManualPositionAndAllowMoveDefaults()
     var restored = SettingsSerialization.Deserialize(SettingsSerialization.Serialize(saved));
     var expected = new Point(anchor.X + 140, anchor.Y - 220);
     Equal(expected, OverlayPositionCalculator.Calculate(window, overlay, 96, restored, composer: null));
+    Equal(expected, OverlayPositionCalculator.Calculate(window, overlay, 96, restored, composer: new Rectangle(300, 700, 500, 100)));
     True(restored.AllowMove, "AllowMove persists across restarts");
 }
 
