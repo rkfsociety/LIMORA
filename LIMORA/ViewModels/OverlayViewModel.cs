@@ -97,7 +97,8 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
             var value = $"{w.RemainingPercent}%";
             var risk = !Stale && Risks.Contains(w.Key);
             var detailed = mode == DisplayMode.Detailed ||
-                mode == DisplayMode.Adaptive && (w.RemainingPercent <= _settings.WarningThreshold || risk);
+                w.RemainingPercent <= _settings.WarningThreshold ||
+                mode == DisplayMode.Adaptive && risk;
             if (detailed && (Expanded || _settings.ShowResetTime) && w.ResetsAt is { } reset)
             {
                 var absolute = FormatResetTime(reset, w.DurationMinutes);

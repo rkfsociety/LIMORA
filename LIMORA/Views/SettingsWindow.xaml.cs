@@ -121,7 +121,7 @@ public partial class SettingsWindow : Window
             ["Режим"] = "Mode", ["Размер текста (DIP)"] = "Text size (DIP)",
             ["Показывать оверлей рядом с Codex"] = "Show overlay near Codex",
             ["Лимиты в две строки"] = "Limits in two rows",
-            ["Время сброса в подробном и адаптивном режимах"] = "Reset time in detailed and adaptive modes",
+            ["Время сброса при низком остатке и в подробном режиме"] = "Reset time for low balances and in detailed mode",
             ["⌖  Положение у поля ввода"] = "⌖  Position near input",
             ["Авто"] = "Auto", ["Слева"] = "Left", ["Справа"] = "Right", ["Смещение (DIP)"] = "Offset (DIP)",
             ["Калибровка в меню трея сохраняется для каждого монитора и размера окна."] = "Tray calibration is saved per monitor and window size.",
