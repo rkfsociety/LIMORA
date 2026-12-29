@@ -15,6 +15,7 @@ public sealed class DeckStatusExport : IDisposable
     private readonly string _path;
     private readonly Action<string>? _logFailure;
     private long _generation;
+    private bool _windowVisible = true;
     private DateTimeOffset _lastObservation = DateTimeOffset.UnixEpoch;
     private bool _disposed;
 
@@ -33,11 +34,23 @@ public sealed class DeckStatusExport : IDisposable
         lock (_gate) return ++_generation;
     }
 
+    /// <summary>DeckPulse only receives observations while the Codex window is visible.</summary>
+    public void SetWindowVisible(bool visible)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _windowVisible == visible) return;
+            _windowVisible = visible;
+            ++_generation;
+            if (!visible) Write(new Dictionary<string, decimal>());
+        }
+    }
+
     public void PublishSuccess(long token, JsonElement response, DateTimeOffset observedAt)
     {
         lock (_gate)
         {
-            if (_disposed || token != _generation) return;
+            if (_disposed || !_windowVisible || token != _generation) return;
             _lastObservation = observedAt.ToUniversalTime();
             var windows = ReadWindows(response);
             Write(windows);
@@ -48,7 +61,7 @@ public sealed class DeckStatusExport : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || token != _generation) return;
+            if (_disposed || !_windowVisible || token != _generation) return;
             ++_generation;
             Write(new Dictionary<string, decimal>());
         }

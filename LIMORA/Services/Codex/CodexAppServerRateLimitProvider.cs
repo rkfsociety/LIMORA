@@ -16,6 +16,8 @@ public sealed class CodexAppServerRateLimitProvider(string? executablePath, Loca
     public event Action? UpdatedNotification;
     public bool HasCurrentSnapshot => _hasCurrentSnapshot;
 
+    public void SetDeckWindowVisible(bool visible) => deckExport?.SetWindowVisible(visible);
+
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         if (_disposed) return;

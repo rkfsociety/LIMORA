@@ -70,9 +70,9 @@ public sealed class AppServices : IDisposable
         _updates.Tick += (_, _) => _ = CheckForUpdatesAsync(automatic: true);
 
         _refreshTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(Settings.RefreshIntervalSeconds) };
-        _refreshTimer.Tick += (_, _) => { if (IsTargetVisible) _ = RefreshAsync(); };
+        _refreshTimer.Tick += (_, _) => { if (IsTargetAvailable) _ = RefreshAsync(); };
         _notificationTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-        _notificationTimer.Tick += (_, _) => { _notificationTimer.Stop(); if (IsTargetVisible) _ = RefreshAsync(); };
+        _notificationTimer.Tick += (_, _) => { _notificationTimer.Stop(); if (IsTargetAvailable) _ = RefreshAsync(); };
         _countdownTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
         _countdownTimer.Tick += (_, _) => _viewModel.RefreshCountdowns();
         _composerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
@@ -110,6 +110,7 @@ public sealed class AppServices : IDisposable
 
     public AppSettings Settings { get; private set; }
     public TrayService? Tray { get; set; }
+    private bool IsTargetAvailable => _latestState is { } state && WindowsNative.IsWindow(state.Handle) && WindowsNative.IsWindowVisible(state.Handle);
     public bool IsTargetVisible => _latestState is { IsMinimized: false } && WindowsNative.IsWindow(_latestState.Handle);
     public bool IsCalibrating { get; private set; }
 
@@ -118,33 +119,47 @@ public sealed class AppServices : IDisposable
         if (_disposed) return;
         if (state is null) _codexExitTimer?.Start();
         else _codexExitTimer?.Stop();
-        if (state is null || state.IsMinimized)
+        if (state is null)
         {
             _latestState = state;
+            _provider.SetDeckWindowVisible(false);
             _composerTimer.Stop();
-            if (state is null)
-            {
-                _composerRelative = null;
-                _lastWindow = 0;
-            }
+            _composerRelative = null;
+            _lastWindow = 0;
             _overlay.SetShortcut(false);
             if (_viewModel.Snapshot is not null) _viewModel.SetSnapshot(null);
             _viewModel.SetCodexOnline(false);
-            if (state is null) _viewModel.Clear();
+            _viewModel.Clear();
             Tray?.SetStatus("Codex недоступен");
             _overlay.Hide();
             _ = _provider.SuspendAsync();
             return;
         }
 
+        if (state.IsMinimized)
+        {
+            var newlyAvailable = _latestState is null || _latestState.Handle != state.Handle;
+            _latestState = state;
+            _provider.SetDeckWindowVisible(false);
+            _composerTimer.Stop();
+            _overlay.SetShortcut(false);
+            _overlay.Hide();
+            _viewModel.SetCodexOnline(true);
+            RefreshTray();
+            if (newlyAvailable) _ = RefreshAsync();
+            return;
+        }
+
         var becameVisible = _latestState is null || _latestState.IsMinimized || _latestState.Handle != state.Handle;
         var geometryChanged = _lastWindow != state.Handle || _lastWindowSize != state.Bounds.Size || _lastDpi != state.Dpi;
         _latestState = state;
+        _provider.SetDeckWindowVisible(true);
         _viewModel.SetCodexOnline(true);
         if (becameVisible)
         {
             ConfigureShortcut();
-            Tray?.SetStatus("LIMORA · Загрузка лимитов");
+            if (_viewModel.Snapshot is null) Tray?.SetStatus("LIMORA · Загрузка лимитов");
+            else RefreshTray();
         }
         var profile = OverlayPositionCalculator.ProfileKey(
             System.Windows.Forms.Screen.FromRectangle(state.Bounds).DeviceName, state.Bounds.Size, state.Dpi);
@@ -496,7 +511,7 @@ public sealed class AppServices : IDisposable
         // RPC responses can arrive after a short-lived window event reports Codex недоступен.
         // Reconcile with the tracker's current state before publishing the snapshot.
         var currentState = _tracker.CurrentState;
-        var codexOnline = currentState is { IsMinimized: false } &&
+        var codexOnline = currentState is not null &&
                           WindowsNative.IsWindow(currentState.Handle) &&
                           WindowsNative.IsWindowVisible(currentState.Handle);
         _latestState = currentState;
@@ -506,7 +521,7 @@ public sealed class AppServices : IDisposable
             _refreshTimer.Stop();
             _refreshTimer.Interval = UsageHistory.NextRefresh(Settings, snapshot, _viewModel.Snapshot);
             _refreshTimer.Start();
-            if (snapshot is not null)
+            if (snapshot is not null && currentState is { IsMinimized: false })
             {
                 var alerts = _history.Record(snapshot, Settings);
                 _viewModel.Risks = _history.Risks;
@@ -516,7 +531,7 @@ public sealed class AppServices : IDisposable
             _viewModel.SetSnapshot(snapshot);
         }
         RefreshTray();
-        if (!codexOnline)
+        if (!codexOnline || currentState!.IsMinimized)
         {
             _overlay.Hide();
             return;
@@ -529,7 +544,7 @@ public sealed class AppServices : IDisposable
 
     private void RefreshTray()
     {
-        if (!IsTargetVisible) Tray?.SetStatus("Codex недоступен");
+        if (!IsTargetAvailable) Tray?.SetStatus("Codex недоступен");
         else if (_viewModel.Snapshot is not { } snapshot) Tray?.SetStatus("LIMORA · Лимиты недоступны");
         else if (_viewModel.Stale) Tray?.SetStatus($"LIMORA · Данные устарели · {snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}");
         else Tray?.ShowLimits(Settings.SelectWindows(snapshot), Settings);
@@ -543,7 +558,7 @@ public sealed class AppServices : IDisposable
 
     private async Task RefreshAsync()
     {
-        if (!IsTargetVisible || _disposed) return;
+        if (!IsTargetAvailable || _disposed) return;
         if (_refreshing)
         {
             _refreshPending = true;

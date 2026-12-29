@@ -18,6 +18,7 @@ var tests = new (string Name, Action Run)[]
     ("finds windows across additional limit IDs", ParsesMultipleLimitIds),
     ("Deck export uses exact ordinary Codex windows only", DeckWindows),
     ("Deck export invalidates stale polls on failure or stop", DeckLifecycle),
+    ("Deck export stays unavailable while Codex is minimized", DeckMinimizedWindow),
     ("Deck export replaces complete JSON atomically", DeckAtomicReplace),
     ("Deck export replaces an open reader without unlinking status", DeckHeldReader),
     ("Deck export actual provider missing CLI is unavailable", DeckMissingCli),
@@ -162,6 +163,39 @@ static void DeckLifecycle()
         export.Dispose();
         export.PublishSuccess(last, response.RootElement, observed.AddMinutes(4));
         AssertUnavailable(observed.AddMinutes(2));
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void DeckMinimizedWindow()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-deck-minimized-");
+    try
+    {
+        var path = Path.Combine(dir.FullName, DeckStatusExport.FileName);
+        using var export = new DeckStatusExport(dir.FullName);
+        using var response = JsonDocument.Parse("""
+            {"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300}}}
+            """);
+        var observed = DateTimeOffset.UtcNow;
+        export.PublishSuccess(export.BeginPoll(), response.RootElement, observed);
+        var pending = export.BeginPoll();
+        export.SetWindowVisible(false);
+        export.PublishSuccess(pending, response.RootElement, observed.AddMinutes(1));
+        var minimizedPoll = export.BeginPoll();
+        export.PublishSuccess(minimizedPoll, response.RootElement, observed.AddMinutes(2));
+        using (var doc = ReadDeckFile(path))
+        {
+            Equal("unavailable", doc.RootElement.GetProperty("state").GetString());
+            Equal(observed, doc.RootElement.GetProperty("observed_at_utc").GetDateTimeOffset());
+        }
+        export.SetWindowVisible(true);
+        export.PublishSuccess(minimizedPoll, response.RootElement, observed.AddMinutes(3));
+        using (var doc = ReadDeckFile(path))
+            Equal("unavailable", doc.RootElement.GetProperty("state").GetString());
+        export.PublishSuccess(export.BeginPoll(), response.RootElement, observed.AddMinutes(4));
+        using (var doc = ReadDeckFile(path))
+            Equal("ready", doc.RootElement.GetProperty("state").GetString());
     }
     finally { dir.Delete(recursive: true); }
 }
