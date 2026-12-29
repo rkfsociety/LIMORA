@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using LIMORA.Infrastructure;
 using LIMORA.Models;
+using LIMORA.Services.Codex;
 
 namespace LIMORA.Services.Antigravity;
 
@@ -10,25 +11,30 @@ public sealed class AntigravityUsageProvider : IDisposable
     private readonly string? _configuredExecutablePath;
     private readonly Func<string?> _locator;
     private readonly LocalLogger _logger;
+    private readonly DeckStatusExport? _deckExport;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _disposed;
     private bool _loggedMissingCli;
     private volatile bool _hasCurrentSnapshot;
 
-    public AntigravityUsageProvider(string? executablePath, LocalLogger logger, Func<string?>? locator = null)
+    public AntigravityUsageProvider(string? executablePath, LocalLogger logger, Func<string?>? locator = null, DeckStatusExport? deckExport = null)
     {
         _configuredExecutablePath = executablePath;
         _locator = locator ?? AntigravityExecutableLocator.Find;
         _logger = logger;
+        _deckExport = deckExport;
     }
 
     public event Action<LimitSnapshot?>? SnapshotChanged;
     public bool HasCurrentSnapshot => _hasCurrentSnapshot;
 
+    public void SetDeckWindowVisible(bool visible) => _deckExport?.SetAntigravityWindowVisible(visible);
+
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         if (_disposed) return;
 
+        var deckPoll = _deckExport?.BeginAntigravityPoll();
         var executablePath = _configuredExecutablePath ?? _locator();
         if (executablePath is null)
         {
@@ -38,17 +44,31 @@ public sealed class AntigravityUsageProvider : IDisposable
                 _logger.Write("warning", "antigravity_cli_not_found", "No local Antigravity CLI executable (agy) was found.");
             }
             _hasCurrentSnapshot = false;
+            if (deckPoll is long token) _deckExport?.FailAntigravityPoll(token);
             SnapshotChanged?.Invoke(null);
             return;
         }
         _loggedMissingCli = false;
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { await _gate.WaitAsync(cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            if (deckPoll is long token) _deckExport?.FailAntigravityPoll(token);
+            throw;
+        }
         try
         {
             if (_disposed) return;
             var json = await RunUsageCommandAsync(executablePath, cancellationToken).ConfigureAwait(false);
-            var parsed = json is null ? null : AntigravityUsageParser.Parse(json, DateTimeOffset.UtcNow);
+            var observedAt = DateTimeOffset.UtcNow;
+            var parsed = json is null ? null : AntigravityUsageParser.Parse(json, observedAt);
+            if (deckPoll is long token)
+            {
+                if (json is not null && parsed is not null)
+                    _deckExport?.PublishAntigravitySuccess(token, json, observedAt);
+                else
+                    _deckExport?.FailAntigravityPoll(token);
+            }
             _hasCurrentSnapshot = parsed is not null;
             if (parsed is null)
                 _logger.Write("warning", "antigravity_usage_unavailable", "The agy usage response did not contain displayable quota buckets.");
@@ -56,11 +76,13 @@ public sealed class AntigravityUsageProvider : IDisposable
         }
         catch (OperationCanceledException)
         {
+            if (deckPoll is long token) _deckExport?.FailAntigravityPoll(token);
             throw;
         }
         catch (Exception ex)
         {
             _logger.Write("warning", "antigravity_usage_refresh_failed", ex.GetType().Name);
+            if (deckPoll is long token) _deckExport?.FailAntigravityPoll(token);
             _hasCurrentSnapshot = false;
             SnapshotChanged?.Invoke(null);
         }
@@ -123,6 +145,7 @@ public sealed class AntigravityUsageProvider : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _deckExport?.InvalidateAntigravity();
         _gate.Dispose();
     }
 }

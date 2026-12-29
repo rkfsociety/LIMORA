@@ -3,20 +3,28 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using System.Text.Json;
+using LIMORA.Services.Antigravity;
 
 namespace LIMORA.Services.Codex;
 
-/// <summary>Local, minimal DeckPulse reading from the existing successful Codex RPC.</summary>
+/// <summary>Local, minimal DeckPulse reading from existing successful Codex and Antigravity polls.</summary>
 public sealed class DeckStatusExport : IDisposable
 {
     public const string FileName = "deck-status.v1.json";
+    private static readonly IReadOnlyDictionary<string, decimal> EmptyWindows = new Dictionary<string, decimal>();
     private readonly object _gate = new();
     private readonly string _directory;
     private readonly string _path;
     private readonly Action<string>? _logFailure;
-    private long _generation;
-    private bool _windowVisible = true;
-    private DateTimeOffset _lastObservation = DateTimeOffset.UnixEpoch;
+    private long _codexGeneration;
+    private bool _codexVisible = true;
+    private DateTimeOffset _codexLastObservation = DateTimeOffset.UnixEpoch;
+    private IReadOnlyDictionary<string, decimal> _codexWindows = EmptyWindows;
+    private long _antigravityGeneration;
+    private bool _antigravityVisible = true;
+    private DateTimeOffset _antigravityLastObservation = DateTimeOffset.UnixEpoch;
+    private IReadOnlyDictionary<string, decimal> _geminiWindows = EmptyWindows;
+    private IReadOnlyDictionary<string, decimal> _claudeWindows = EmptyWindows;
     private bool _disposed;
 
     public DeckStatusExport(string directory, Action<string>? logFailure = null)
@@ -28,21 +36,48 @@ public sealed class DeckStatusExport : IDisposable
         Invalidate();
     }
 
-    /// <summary>A token bound to an existing poll; never performs any RPC.</summary>
+    /// <summary>A token bound to an existing Codex poll; never performs any RPC.</summary>
     public long BeginPoll()
     {
-        lock (_gate) return ++_generation;
+        lock (_gate) return ++_codexGeneration;
     }
 
-    /// <summary>DeckPulse only receives observations while the Codex window is visible.</summary>
+    /// <summary>A token bound to an existing Antigravity poll; never starts a CLI process.</summary>
+    public long BeginAntigravityPoll()
+    {
+        lock (_gate) return ++_antigravityGeneration;
+    }
+
+    /// <summary>DeckPulse only receives Codex observations while a target window is visible.</summary>
     public void SetWindowVisible(bool visible)
     {
         lock (_gate)
         {
-            if (_disposed || _windowVisible == visible) return;
-            _windowVisible = visible;
-            ++_generation;
-            if (!visible) Write(new Dictionary<string, decimal>());
+            if (_disposed || _codexVisible == visible) return;
+            _codexVisible = visible;
+            ++_codexGeneration;
+            if (!visible)
+            {
+                _codexWindows = EmptyWindows;
+                WriteLocked();
+            }
+        }
+    }
+
+    /// <summary>DeckPulse only receives Antigravity observations while a target window is visible.</summary>
+    public void SetAntigravityWindowVisible(bool visible)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _antigravityVisible == visible) return;
+            _antigravityVisible = visible;
+            ++_antigravityGeneration;
+            if (!visible)
+            {
+                _geminiWindows = EmptyWindows;
+                _claudeWindows = EmptyWindows;
+                WriteLocked();
+            }
         }
     }
 
@@ -50,10 +85,34 @@ public sealed class DeckStatusExport : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || !_windowVisible || token != _generation) return;
-            _lastObservation = observedAt.ToUniversalTime();
-            var windows = ReadWindows(response);
-            Write(windows);
+            if (_disposed || !_codexVisible || token != _codexGeneration) return;
+            _codexLastObservation = observedAt.ToUniversalTime();
+            _codexWindows = ReadWindows(response);
+            WriteLocked();
+        }
+    }
+
+    public void PublishAntigravitySuccess(long token, string json, DateTimeOffset observedAt)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            PublishAntigravitySuccess(token, document.RootElement, observedAt);
+        }
+        catch (JsonException)
+        {
+            FailAntigravityPoll(token);
+        }
+    }
+
+    public void PublishAntigravitySuccess(long token, JsonElement response, DateTimeOffset observedAt)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_antigravityVisible || token != _antigravityGeneration) return;
+            _antigravityLastObservation = observedAt.ToUniversalTime();
+            (_geminiWindows, _claudeWindows) = ReadAntigravityWindows(response);
+            WriteLocked();
         }
     }
 
@@ -61,9 +120,22 @@ public sealed class DeckStatusExport : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || !_windowVisible || token != _generation) return;
-            ++_generation;
-            Write(new Dictionary<string, decimal>());
+            if (_disposed || !_codexVisible || token != _codexGeneration) return;
+            ++_codexGeneration;
+            _codexWindows = EmptyWindows;
+            WriteLocked();
+        }
+    }
+
+    public void FailAntigravityPoll(long token)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_antigravityVisible || token != _antigravityGeneration) return;
+            ++_antigravityGeneration;
+            _geminiWindows = EmptyWindows;
+            _claudeWindows = EmptyWindows;
+            WriteLocked();
         }
     }
 
@@ -72,8 +144,21 @@ public sealed class DeckStatusExport : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            ++_generation;
-            Write(new Dictionary<string, decimal>());
+            ++_codexGeneration;
+            _codexWindows = EmptyWindows;
+            WriteLocked();
+        }
+    }
+
+    public void InvalidateAntigravity()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            ++_antigravityGeneration;
+            _geminiWindows = EmptyWindows;
+            _claudeWindows = EmptyWindows;
+            WriteLocked();
         }
     }
 
@@ -82,9 +167,13 @@ public sealed class DeckStatusExport : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            ++_generation;
+            ++_codexGeneration;
+            ++_antigravityGeneration;
             _disposed = true;
-            Write(new Dictionary<string, decimal>());
+            _codexWindows = EmptyWindows;
+            _geminiWindows = EmptyWindows;
+            _claudeWindows = EmptyWindows;
+            WriteLocked();
         }
     }
 
@@ -149,6 +238,162 @@ public sealed class DeckStatusExport : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Exact Antigravity windows (Gemini and Claude / GPT) for 5h and weekly buckets only.
+    /// Rejects malformed percentages, unknown groups, non-standard durations, and conflicts.
+    /// </summary>
+    public static (IReadOnlyDictionary<string, decimal> Gemini, IReadOnlyDictionary<string, decimal> Claude)
+        ReadAntigravityWindows(JsonElement root)
+    {
+        var gemini = new Dictionary<string, decimal>();
+        var claude = new Dictionary<string, decimal>();
+        var geminiConflicts = new HashSet<string>();
+        var claudeConflicts = new HashSet<string>();
+
+        if (root.ValueKind != JsonValueKind.Object)
+            return (gemini, claude);
+
+        var statusCount = CountProperties(root, "status");
+        if (statusCount > 1 || (statusCount == 1 && (!Unique(root, "status", out var status) ||
+            status.ValueKind != JsonValueKind.String ||
+            !string.Equals(status.GetString(), "SUCCESS", StringComparison.OrdinalIgnoreCase))))
+            return (gemini, claude);
+
+        if (!TryGetAntigravityGroups(root, out var groups) || groups.ValueKind != JsonValueKind.Array)
+            return (gemini, claude);
+
+        foreach (var group in groups.EnumerateArray())
+        {
+            if (group.ValueKind != JsonValueKind.Object) continue;
+            var groupName = Unique(group, "name", out var nameEl) && nameEl.ValueKind == JsonValueKind.String
+                ? nameEl.GetString()
+                : null;
+            if (!Unique(group, "buckets", out var buckets) || buckets.ValueKind != JsonValueKind.Array)
+                continue;
+
+            foreach (var bucket in buckets.EnumerateArray())
+            {
+                if (bucket.ValueKind != JsonValueKind.Object) continue;
+                var id = Unique(bucket, "id", out var idEl) && idEl.ValueKind == JsonValueKind.String
+                    ? idEl.GetString()?.Trim()
+                    : null;
+                var rawWindow = Unique(bucket, "window", out var windowEl) && windowEl.ValueKind == JsonValueKind.String
+                    ? windowEl.GetString()?.Trim()
+                    : null;
+                var provider = ResolveAntigravityProvider(groupName, id);
+                if (provider is null) continue;
+
+                var duration = AntigravityUsageParser.ParseWindowDurationMinutes(rawWindow)
+                    ?? AntigravityUsageParser.ParseWindowDurationMinutes(id);
+                var key = duration switch { 300 => "five_hour", 10_080 => "weekly", _ => null };
+                if (key is null) continue;
+
+                var target = provider == "claude" ? claude : gemini;
+                var conflicts = provider == "claude" ? claudeConflicts : geminiConflicts;
+                if (!TryReadRemainingPercent(bucket, out var remaining))
+                {
+                    conflicts.Add(key);
+                    continue;
+                }
+
+                if (target.TryGetValue(key, out var old) && old != remaining)
+                    conflicts.Add(key);
+                else
+                    target[key] = remaining;
+            }
+        }
+
+        foreach (var conflict in geminiConflicts) gemini.Remove(conflict);
+        foreach (var conflict in claudeConflicts) claude.Remove(conflict);
+        return (gemini, claude);
+    }
+
+    private static bool TryGetAntigravityGroups(JsonElement root, out JsonElement groups)
+    {
+        if (Unique(root, "command", out var command) &&
+            command.ValueKind == JsonValueKind.Object &&
+            Unique(command, "data", out var data) &&
+            data.ValueKind == JsonValueKind.Object &&
+            Unique(data, "groups", out groups))
+        {
+            return true;
+        }
+
+        if (Unique(root, "data", out var topData) &&
+            topData.ValueKind == JsonValueKind.Object &&
+            Unique(topData, "groups", out groups))
+        {
+            return true;
+        }
+
+        return Unique(root, "groups", out groups);
+    }
+
+    private static string? ResolveAntigravityProvider(string? groupName, string? bucketId)
+    {
+        if (!string.IsNullOrWhiteSpace(groupName))
+        {
+            if (groupName.Contains("Claude", StringComparison.OrdinalIgnoreCase) ||
+                groupName.Contains("GPT", StringComparison.OrdinalIgnoreCase))
+                return "claude";
+            if (groupName.Contains("Gemini", StringComparison.OrdinalIgnoreCase))
+                return "gemini";
+        }
+
+        if (!string.IsNullOrWhiteSpace(bucketId))
+        {
+            if (bucketId.StartsWith("claude", StringComparison.OrdinalIgnoreCase) ||
+                bucketId.StartsWith("3p-", StringComparison.OrdinalIgnoreCase))
+                return "claude";
+            if (bucketId.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+                return "gemini";
+        }
+
+        return null;
+    }
+
+    private static bool TryReadRemainingPercent(JsonElement bucket, out decimal remaining)
+    {
+        remaining = 0;
+        var fractionCount = CountProperties(bucket, "remaining_fraction");
+        var percentCount = CountProperties(bucket, "remaining_percent");
+        if (fractionCount > 1 || percentCount > 1) return false;
+
+        if (fractionCount == 1)
+        {
+            if (!Unique(bucket, "remaining_fraction", out var fraction) ||
+                fraction.ValueKind != JsonValueKind.Number ||
+                !fraction.TryGetDouble(out var rawFraction) || !double.IsFinite(rawFraction) ||
+                !fraction.TryGetDecimal(out var value) || value < 0 || value > 1)
+                return false;
+            remaining = value * 100m;
+            return true;
+        }
+
+        if (percentCount == 1)
+        {
+            if (!Unique(bucket, "remaining_percent", out var percent) ||
+                percent.ValueKind != JsonValueKind.Number ||
+                !percent.TryGetDouble(out var rawPercent) || !double.IsFinite(rawPercent) ||
+                !percent.TryGetDecimal(out var value) || value < 0 || value > 100)
+                return false;
+            remaining = value;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static int CountProperties(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return 0;
+        var count = 0;
+        foreach (var property in element.EnumerateObject())
+            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                count++;
+        return count;
+    }
+
     private static bool Unique(JsonElement element, string name, out JsonElement value)
     {
         value = default;
@@ -164,15 +409,30 @@ public sealed class DeckStatusExport : IDisposable
         return found;
     }
 
-    private void Write(IReadOnlyDictionary<string, decimal> windows)
+    private static object BuildProvider(IReadOnlyDictionary<string, decimal> windows, DateTimeOffset observedAt) =>
+        new
+        {
+            state = windows.Count == 0 ? "unavailable" : "ready",
+            observed_at_utc = observedAt.ToString("O", CultureInfo.InvariantCulture),
+            windows = windows.ToDictionary(pair => pair.Key,
+                pair => new { remaining_percent = pair.Value })
+        };
+
+    private void WriteLocked()
     {
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             schema = 1,
-            observed_at_utc = _lastObservation.ToString("O", CultureInfo.InvariantCulture),
-            state = windows.Count == 0 ? "unavailable" : "ready",
-            windows = windows.ToDictionary(pair => pair.Key,
-                pair => new { remaining_percent = pair.Value })
+            observed_at_utc = _codexLastObservation.ToString("O", CultureInfo.InvariantCulture),
+            state = _codexWindows.Count == 0 ? "unavailable" : "ready",
+            windows = _codexWindows.ToDictionary(pair => pair.Key,
+                pair => new { remaining_percent = pair.Value }),
+            providers = new
+            {
+                codex = BuildProvider(_codexWindows, _codexLastObservation),
+                gemini = BuildProvider(_geminiWindows, _antigravityLastObservation),
+                claude = BuildProvider(_claudeWindows, _antigravityLastObservation)
+            }
         });
         string? temporary = null;
         bool ownsTemporary = false;

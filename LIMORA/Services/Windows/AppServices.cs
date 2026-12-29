@@ -126,7 +126,6 @@ public sealed class AppServices : IDisposable
     public TrayService? Tray { get; set; }
     private bool IsTargetAvailable => _latestState is { } state && WindowsNative.IsWindow(state.Handle) && WindowsNative.IsWindowVisible(state.Handle);
     private bool IsCodexAvailable => _tracker.CodexState is { } state && WindowsNative.IsWindow(state.Handle) && WindowsNative.IsWindowVisible(state.Handle);
-    private bool IsCodexVisible => _tracker.CodexState is { IsMinimized: false } state && WindowsNative.IsWindow(state.Handle) && WindowsNative.IsWindowVisible(state.Handle);
     public bool IsTargetVisible => _latestState is { IsMinimized: false } && WindowsNative.IsWindow(_latestState.Handle);
     public bool IsCalibrating { get; private set; }
 
@@ -137,8 +136,11 @@ public sealed class AppServices : IDisposable
         else _codexExitTimer?.Stop();
 
         var codexAvailable = IsCodexAvailable;
-        var codexVisible = IsCodexVisible;
-        _provider.SetDeckWindowVisible(codexVisible);
+        var anyTargetVisible = state is { IsMinimized: false } &&
+                               WindowsNative.IsWindow(state.Handle) &&
+                               WindowsNative.IsWindowVisible(state.Handle);
+        _provider.SetDeckWindowVisible(codexAvailable && anyTargetVisible);
+        _antigravityProvider?.SetDeckWindowVisible(anyTargetVisible);
         if (!codexAvailable && _codexSnapshot is not null)
         {
             _codexSnapshot = null;

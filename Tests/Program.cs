@@ -27,6 +27,8 @@ var tests = new (string Name, Action Run)[]
     ("Deck export replaces complete JSON atomically", DeckAtomicReplace),
     ("Deck export replaces an open reader without unlinking status", DeckHeldReader),
     ("Deck export actual provider missing CLI is unavailable", DeckMissingCli),
+    ("Deck export reads exact Antigravity Gemini and Claude windows", DeckAntigravityWindows),
+    ("Deck export manages Codex and Antigravity providers independently", DeckMultiProviderLifecycle),
     ("formats reset times", FormatsResetTime),
     ("formats absolute reset time in local timezone", FormatsAbsoluteResetTime),
     ("omits rate window labels and shows concise reset dates", OmitsRateWindowLabels),
@@ -148,7 +150,10 @@ static void DeckLifecycle()
             var root = doc.RootElement;
             Equal(1, root.GetProperty("schema").GetInt32());
             Equal("ready", root.GetProperty("state").GetString());
-            Equal(4, root.EnumerateObject().Count());
+            Equal(5, root.EnumerateObject().Count());
+            Equal("ready", root.GetProperty("providers").GetProperty("codex").GetProperty("state").GetString());
+            Equal("unavailable", root.GetProperty("providers").GetProperty("gemini").GetProperty("state").GetString());
+            Equal("unavailable", root.GetProperty("providers").GetProperty("claude").GetProperty("state").GetString());
             var stamp = root.GetProperty("observed_at_utc").GetDateTimeOffset();
             Equal(observed.ToUniversalTime(), stamp);
             Equal(TimeSpan.Zero, stamp.Offset);
@@ -308,6 +313,129 @@ static void DeckMissingCli()
         Equal("unavailable", doc.RootElement.GetProperty("state").GetString());
         Equal(observed, doc.RootElement.GetProperty("observed_at_utc").GetDateTimeOffset());
         True(!provider.HasCurrentSnapshot, "No live provider");
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void DeckAntigravityWindows()
+{
+    using var doc = JsonDocument.Parse("""
+        {
+          "status": "SUCCESS",
+          "command": {
+            "name": "usage",
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "buckets": [
+                    { "id": "gemini-5h", "window": "5h", "remaining_fraction": 0.434 },
+                    { "id": "gemini-weekly", "window": "weekly", "remaining_fraction": 1.0 },
+                    { "id": "gemini-daily", "window": "daily", "remaining_fraction": 0.5 }
+                  ]
+                },
+                {
+                  "name": "Claude and GPT models",
+                  "buckets": [
+                    { "id": "3p-5h", "window": "5h", "remaining_fraction": 0.78 },
+                    { "id": "3p-weekly", "window": "weekly", "remaining_percent": 65.5 }
+                  ]
+                },
+                {
+                  "name": "Unknown Future Models",
+                  "buckets": [
+                    { "id": "other-5h", "window": "5h", "remaining_fraction": 0.5 }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """);
+    var (gemini, claude) = DeckStatusExport.ReadAntigravityWindows(doc.RootElement);
+    Equal(2, gemini.Count);
+    Equal(43.4m, gemini["five_hour"]);
+    Equal(100.0m, gemini["weekly"]);
+    Equal(2, claude.Count);
+    Equal(78m, claude["five_hour"]);
+    Equal(65.5m, claude["weekly"]);
+
+    foreach (var invalid in new[]
+    {
+        """{"status":"ERROR","command":{"data":{"groups":[{"name":"Gemini","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.5}]}]}}}""",
+        """{"status":"SUCCESS","groups":[{"name":"Gemini","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":1.5}]}]}""",
+        """{"status":"SUCCESS","groups":[{"name":"Gemini","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":-0.1}]}]}""",
+        """{"status":"SUCCESS","groups":[{"name":"Gemini","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.4},{"id":"gemini-5h","window":"5h","remaining_fraction":0.5}]}]}""",
+        """{"status":"SUCCESS","groups":[{"name":"Claude","buckets":[{"id":"claude-5h","window":"5h","remaining_percent":"50"}]}]}"""
+    })
+    {
+        using var bad = JsonDocument.Parse(invalid);
+        var (badGemini, badClaude) = DeckStatusExport.ReadAntigravityWindows(bad.RootElement);
+        Equal(0, badGemini.Count);
+        Equal(0, badClaude.Count);
+    }
+}
+
+static void DeckMultiProviderLifecycle()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-deck-multi-");
+    try
+    {
+        var path = Path.Combine(dir.FullName, DeckStatusExport.FileName);
+        var codexTime = new DateTimeOffset(2026, 12, 29, 16, 0, 0, TimeSpan.Zero);
+        var agTime = new DateTimeOffset(2026, 12, 29, 16, 0, 5, TimeSpan.Zero);
+        using var export = new DeckStatusExport(dir.FullName);
+        using var codexResponse = JsonDocument.Parse("""
+            {"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300},"secondary":{"usedPercent":40,"windowDurationMins":10080}}}
+            """);
+        const string agJson = """
+            {"status":"SUCCESS","command":{"data":{"groups":[
+              {"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.625},{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9}]},
+              {"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":0.8},{"id":"3p-weekly","window":"weekly","remaining_fraction":1.0}]}
+            ]}}}
+            """;
+
+        export.PublishSuccess(export.BeginPoll(), codexResponse.RootElement, codexTime);
+        export.PublishAntigravitySuccess(export.BeginAntigravityPoll(), agJson, agTime);
+        using (var doc = ReadDeckFile(path))
+        {
+            var root = doc.RootElement;
+            Equal("ready", root.GetProperty("state").GetString());
+            var providers = root.GetProperty("providers");
+            Equal("ready", providers.GetProperty("codex").GetProperty("state").GetString());
+            Equal(75m, providers.GetProperty("codex").GetProperty("windows").GetProperty("five_hour").GetProperty("remaining_percent").GetDecimal());
+            Equal("ready", providers.GetProperty("gemini").GetProperty("state").GetString());
+            Equal(62.5m, providers.GetProperty("gemini").GetProperty("windows").GetProperty("five_hour").GetProperty("remaining_percent").GetDecimal());
+            Equal(90m, providers.GetProperty("gemini").GetProperty("windows").GetProperty("weekly").GetProperty("remaining_percent").GetDecimal());
+            Equal("ready", providers.GetProperty("claude").GetProperty("state").GetString());
+            Equal(80m, providers.GetProperty("claude").GetProperty("windows").GetProperty("five_hour").GetProperty("remaining_percent").GetDecimal());
+            Equal(100m, providers.GetProperty("claude").GetProperty("windows").GetProperty("weekly").GetProperty("remaining_percent").GetDecimal());
+        }
+
+        // Invalidating Codex keeps Gemini and Claude ready.
+        export.Invalidate();
+        using (var doc = ReadDeckFile(path))
+        {
+            var root = doc.RootElement;
+            Equal("unavailable", root.GetProperty("state").GetString());
+            var providers = root.GetProperty("providers");
+            Equal("unavailable", providers.GetProperty("codex").GetProperty("state").GetString());
+            Equal("ready", providers.GetProperty("gemini").GetProperty("state").GetString());
+            Equal("ready", providers.GetProperty("claude").GetProperty("state").GetString());
+        }
+
+        // Missing Antigravity CLI marks Gemini and Claude unavailable while preserving Codex.
+        export.PublishSuccess(export.BeginPoll(), codexResponse.RootElement, codexTime.AddMinutes(1));
+        using var agProvider = new AntigravityUsageProvider(null, new LocalLogger(), locator: () => null, deckExport: export);
+        agProvider.RefreshAsync().GetAwaiter().GetResult();
+        using (var doc = ReadDeckFile(path))
+        {
+            var providers = doc.RootElement.GetProperty("providers");
+            Equal("ready", providers.GetProperty("codex").GetProperty("state").GetString());
+            Equal("unavailable", providers.GetProperty("gemini").GetProperty("state").GetString());
+            Equal("unavailable", providers.GetProperty("claude").GetProperty("state").GetString());
+            Equal(agTime, providers.GetProperty("gemini").GetProperty("observed_at_utc").GetDateTimeOffset());
+        }
     }
     finally { dir.Delete(recursive: true); }
 }
