@@ -46,7 +46,7 @@ var tests = new (string Name, Action Run)[]
     ("defaults to manual position without composer tracking and persists AllowMove", ManualPositionAndAllowMoveDefaults),
     ("applies overlay font size settings", AppliesOverlayFontSizeSettings),
     ("renders per-limit colors, details and stale recovery", IndicatorStates),
-    ("shows reset times for warning and critical limits in every mode", LowBalanceResetTimes),
+    ("shows reset times only below 20% (and in detailed mode)", LowBalanceResetTimes),
     ("restores custom ordering and monitor profiles", CustomSettings),
     ("predicts only from consistent recent observations", Forecasts),
     ("analyzes history across cycles and missing samples", HistoryAnalytics),
@@ -788,22 +788,23 @@ static void LowBalanceResetTimes()
     var settings = new AppSettings { WarningThreshold = 50, CriticalThreshold = 20 };
     var vm = new OverlayViewModel(settings);
     var snapshot = new LimitSnapshot(
-        [new("5h", 51, reset, 300), new("Week", 50, reset, 10080), new("Other", 20, reset, 60)],
+        [new("5h", 50, reset, 300), new("Week", 20, reset, 10080), new("Other", 19, reset, 60)],
         null, null, null, null, null, DateTimeOffset.UtcNow);
+    vm.Risks = new HashSet<string> { "5h" };
     foreach (var mode in Enum.GetValues<DisplayMode>())
     {
         settings.DisplayMode = mode;
         vm.UpdateSettings(settings);
         vm.SetSnapshot(snapshot);
-        Equal(mode == DisplayMode.Detailed ? $"51% · {OverlayViewModel.FormatResetTime(reset, 300)}" : "51%", vm.Items[0].Text);
-        Equal($"50% · {OverlayViewModel.FormatResetTime(reset, 10080)}", vm.Items[1].Text);
-        Equal($"20% · {OverlayViewModel.FormatResetTime(reset, 60)}", vm.Items[2].Text);
+        Equal(mode == DisplayMode.Detailed ? $"50% · {OverlayViewModel.FormatResetTime(reset, 300)} ⚡" : "50% ⚡", vm.Items[0].Text);
+        Equal(mode == DisplayMode.Detailed ? $"20% · {OverlayViewModel.FormatResetTime(reset, 10080)}" : "20%", vm.Items[1].Text);
+        Equal($"19% · {OverlayViewModel.FormatResetTime(reset, 60)}", vm.Items[2].Text);
         Equal(mode == DisplayMode.Rings, vm.Items[1].Ring);
     }
     settings.ShowResetTime = false;
     settings.DisplayMode = DisplayMode.Rings;
     vm.UpdateSettings(settings);
-    Equal("50%", vm.Items[1].Text);
+    Equal("19%", vm.Items[2].Text);
     vm.Expand(true);
     True(vm.Items[1].Text.Contains(OverlayViewModel.FormatResetTime(reset, 10080)), "Expanded details remain available");
 }

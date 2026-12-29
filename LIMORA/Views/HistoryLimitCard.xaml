@@ -1,43 +1,73 @@
 <UserControl x:Class="LIMORA.Views.HistoryLimitCard"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:local="clr-namespace:LIMORA.Views">
- <Border x:Name="Frame" CornerRadius="13" BorderThickness="1" Padding="14,10">
-  <Border.Background>
-   <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-    <GradientStop Color="#10343D" Offset="0"/>
-    <GradientStop Color="#092432" Offset="1"/>
-   </LinearGradientBrush>
-  </Border.Background>
-  <Grid>
-   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-    <TextBlock x:Name="Icon" FontFamily="Segoe MDL2 Assets" FontSize="20" VerticalAlignment="Center" Margin="0,0,10,0"/>
-    <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
-   </StackPanel>
-   <Grid Grid.Row="1">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="94"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Grid Width="82" Height="82" VerticalAlignment="Center" HorizontalAlignment="Left">
-     <local:HistoryRing x:Name="Ring"/>
-     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-      <TextBlock x:Name="Percent" FontSize="25" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
-      <TextBlock x:Name="RingCaption" FontSize="11" Foreground="#D7E8F0" HorizontalAlignment="Center"/>
-     </StackPanel>
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:LIMORA.Views">
+  <Border x:Name="Frame" CornerRadius="14" BorderThickness="1" BorderBrush="#232838" ClipToBounds="True">
+    <Border.Background>
+      <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#161A26" Offset="0"/>
+        <GradientStop Color="#10131C" Offset="1"/>
+      </LinearGradientBrush>
+    </Border.Background>
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="2"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+      <Border x:Name="AccentBar" Height="2" Opacity="0.9"/>
+      <Grid Grid.Row="1" Margin="16,12,16,13">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,10">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Border x:Name="IconBadge" Width="26" Height="26" CornerRadius="7" Margin="0,0,9,0">
+              <TextBlock x:Name="Icon" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock x:Name="Heading" FontSize="15" FontWeight="SemiBold" Foreground="#F3F5F9" VerticalAlignment="Center"/>
+          </StackPanel>
+          <Border x:Name="StatusPill" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  CornerRadius="6" Padding="8,3" Background="#1B2030" BorderBrush="#2A3144" BorderThickness="1">
+            <TextBlock x:Name="Countdown" FontSize="11.5" FontWeight="Medium" Foreground="#B9C2D3"/>
+          </Border>
+        </DockPanel>
+        <Grid Grid.Row="1">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="90"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <Grid Width="82" Height="82" VerticalAlignment="Center" HorizontalAlignment="Left">
+            <local:HistoryRing x:Name="Ring"/>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+              <TextBlock x:Name="Percent" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
+              <TextBlock x:Name="RingCaption" FontSize="10.5" Foreground="#8F9AB0" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
+            </StackPanel>
+          </Grid>
+          <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock x:Name="SpentLabel" Foreground="#98A3B8" FontSize="12.5"/>
+              <TextBlock x:Name="SpentValue" Grid.Column="1" Foreground="#F3F5F9" FontSize="14.5" FontWeight="SemiBold"/>
+            </Grid>
+            <Grid Margin="0,6,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock x:Name="ResetLabel" Foreground="#98A3B8" FontSize="12.5"/>
+              <TextBlock x:Name="ResetValue" Grid.Column="1" Foreground="#E2E8F2" FontSize="13" FontWeight="Medium"/>
+            </Grid>
+            <Border Height="1" Background="#222738" Margin="0,8,0,7"/>
+            <TextBlock x:Name="PeriodStats" FontSize="12" Foreground="#B9C2D3" TextWrapping="Wrap"/>
+            <TextBlock x:Name="ForecastText" FontSize="11.5" Foreground="#8D98AD" Margin="0,2,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Grid>
+      </Grid>
     </Grid>
-    <Grid Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-     <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-     </Grid.RowDefinitions>
-     <TextBlock x:Name="SpentLabel" Foreground="#C3D7E2" FontSize="14" VerticalAlignment="Center"/>
-     <TextBlock x:Name="SpentValue" Grid.Column="1" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,0"/>
-     <Border Grid.Row="1" Grid.ColumnSpan="2" Height="1" Background="#385867" Margin="0,5"/>
-     <TextBlock x:Name="ResetLabel" Grid.Row="2" Foreground="#C3D7E2" FontSize="14" VerticalAlignment="Center"/>
-     <TextBlock x:Name="ResetValue" Grid.Row="2" Grid.Column="1" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0"/>
-     <TextBlock x:Name="Countdown" Grid.Row="3" Grid.ColumnSpan="2" Foreground="#A8C6D5" FontSize="13" Margin="0,3,0,0" TextWrapping="Wrap"/>
-    </Grid>
-   </Grid>
-  </Grid>
- </Border>
+  </Border>
 </UserControl>

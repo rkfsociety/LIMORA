@@ -6,11 +6,11 @@ namespace LIMORA.Services.Windows;
 
 internal sealed class LimoraMenuRenderer : Forms.ToolStripRenderer
 {
-    internal static readonly Color Surface = Color.FromArgb(12, 34, 47);
-    private static readonly Color Border = Color.FromArgb(55, 91, 105);
-    private static readonly Color Text = Color.FromArgb(232, 243, 247);
-    private static readonly Color Muted = Color.FromArgb(137, 161, 172);
-    private static readonly Color Mint = Color.FromArgb(89, 231, 183);
+    internal static readonly Color Surface = Color.FromArgb(16, 19, 29);
+    private static readonly Color Border = Color.FromArgb(40, 46, 66);
+    private static readonly Color Text = Color.FromArgb(241, 244, 249);
+    private static readonly Color Muted = Color.FromArgb(138, 149, 171);
+    private static readonly Color Mint = Color.FromArgb(167, 139, 250);
 
     internal static int Scale(int value, int dpi) => (int)Math.Round(value * dpi / 96.0);
 

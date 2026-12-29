@@ -97,6 +97,29 @@ internal static class WindowsNative
     [DllImport("user32.dll")]
     internal static extern short GetKeyState(int virtualKey);
 
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    internal static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int valueSize);
+
+    internal static void ApplyModernWindowFrame(nint handle)
+    {
+        if (handle == 0) return;
+        const int dwmwaUseImmersiveDarkMode = 20;
+        const int dwmwaWindowCornerPreference = 33;
+        const int dwmwaBorderColor = 34;
+        const int dwmwaCaptionColor = 35;
+        const int dwmwaTextColor = 36;
+        const int dwmwcpRound = 2;
+
+        static int ColorRef(byte r, byte g, byte b) => r | (g << 8) | (b << 16);
+        static void Set(nint hwnd, int attr, int val) => _ = DwmSetWindowAttribute(hwnd, attr, ref val, sizeof(int));
+
+        Set(handle, dwmwaUseImmersiveDarkMode, 1);
+        Set(handle, dwmwaWindowCornerPreference, dwmwcpRound);
+        Set(handle, dwmwaCaptionColor, ColorRef(0x0B, 0x0D, 0x14));
+        Set(handle, dwmwaTextColor, ColorRef(0xF3, 0xF5, 0xF9));
+        Set(handle, dwmwaBorderColor, ColorRef(0x28, 0x2E, 0x42));
+    }
+
     internal static string? GetProcessImagePath(uint processId)
     {
         try

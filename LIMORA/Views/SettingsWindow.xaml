@@ -21,16 +21,20 @@
 
     <DockPanel>
       <StackPanel Orientation="Horizontal">
-        <Border Width="5" Background="{StaticResource MintBrush}" CornerRadius="3" Margin="0,3,12,3"/>
-        <StackPanel><TextBlock x:Name="HeaderTitle" Text="◆  Настройки" FontSize="26" FontWeight="SemiBold"/>
-        <TextBlock x:Name="HeaderSubtitle" Text="Параметры приложения и лимитов" Foreground="{StaticResource MutedBrush}"/></StackPanel>
+        <Image Source="/LIMORA;component/Assets/limora.png" Width="36" Height="36" Margin="0,0,12,0"
+               RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="HeaderTitle" Text="Настройки" FontSize="22" FontWeight="SemiBold"/>
+          <TextBlock x:Name="HeaderSubtitle" Text="Параметры приложения и лимитов" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
+        </StackPanel>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button Style="{StaticResource PageButton}" x:Name="GeneralButton" Content="Основные" Click="OnGeneral" Margin="0,0,8,0"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+        <Button Style="{StaticResource PageButton}" x:Name="GeneralButton" Content="Основные" Click="OnGeneral" Margin="0,0,6,0"/>
         <Button Style="{StaticResource PageButton}" x:Name="StyleButton" Content="Оформление и лимиты" Click="OnStyle"/>
       </StackPanel>
     </DockPanel>
-    <Border Grid.Row="1" Background="{StaticResource CaptionBrush}" CornerRadius="10" Margin="0,12" Padding="12,4">
+    <Border Grid.Row="1" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}"
+            BorderThickness="1" CornerRadius="12" Margin="0,12" Padding="14,6">
       <DockPanel>
         <TextBlock Text="Предпросмотр оверлея" Foreground="{StaticResource MutedTextBrush}"/>
         <Viewbox Height="54" StretchDirection="DownOnly">
@@ -67,7 +71,7 @@
             </Grid>
             <CheckBox x:Name="ShowOverlayBox" Content="Показывать оверлей рядом с Codex / Antigravity" Margin="0,12,0,0"/>
             <CheckBox x:Name="TwoRowsBox" Content="Лимиты в две строки"/>
-            <CheckBox x:Name="ShowResetTimeBox" Content="Время сброса при низком остатке и в подробном режиме"/>
+            <CheckBox x:Name="ShowResetTimeBox" Content="Время сброса при остатке ниже 20% и в подробном режиме"/>
           </StackPanel>
         </Border>
 

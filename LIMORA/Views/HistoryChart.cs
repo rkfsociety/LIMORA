@@ -10,23 +10,43 @@ namespace LIMORA.Views;
 
 public sealed class HistoryChart : FrameworkElement
 {
-    public static readonly Color WeeklyColor = Color.FromRgb(74, 240, 176);
-    public static readonly Color FiveHourColor = Color.FromRgb(53, 200, 255);
-    private static readonly Brush GridBrush = BrushFrom("#284B5D");
-    private static readonly Brush TextBrush = BrushFrom("#D0E2EB");
-    private static readonly Brush PanelBrush = BrushFrom("#082330");
+    public static readonly Color WeeklyColor = Color.FromRgb(52, 211, 153);   // #34D399 Emerald Mint
+    public static readonly Color FiveHourColor = Color.FromRgb(56, 189, 248); // #38BDF8 Sky Cyan
+
+    private static readonly Brush GridBrush = FreezeBrush("#1E2433");
+    private static readonly Brush TextBrush = FreezeBrush("#8B96AB");
+    private static readonly Brush PanelBrush = FreezeBrush("#121520");
+    private static readonly Brush TooltipBorderBrush = FreezeBrush("#2D344A");
+    private static readonly Pen GridPen = FreezePen(GridBrush, 1, new DashStyle([3, 5], 0));
+    private static readonly Pen BaselinePen = FreezePen(FreezeBrush("#2A3144"), 1);
+    private static readonly Pen CrosshairPen = FreezePen(FreezeBrush("#47516B"), 1, new DashStyle([3, 3], 0));
+    private static readonly Typeface UiTypeface = new("Segoe UI Variable Text, Segoe UI");
+
+    private static readonly SeriesStyle WeeklyStyle = SeriesStyle.Create(WeeklyColor);
+    private static readonly SeriesStyle FiveHourStyle = SeriesStyle.Create(FiveHourColor);
+
     private Observation[] _weekly = [], _five = [];
     private DateTimeOffset _start, _end, _viewStart, _viewEnd;
     private bool _showWeekly = true, _showFive = true, _russian;
     private Point? _drag;
+    private double? _hoverX;
     private DateTimeOffset _dragStart, _dragEnd;
     private string? _hover;
     private readonly ToolTip _tip;
 
     public HistoryChart()
     {
-        _tip = new ToolTip { Placement = PlacementMode.Mouse, PlacementTarget = this, IsHitTestVisible = false,
-            Background = PanelBrush, BorderBrush = GridBrush, Foreground = TextBrush };
+        _tip = new ToolTip
+        {
+            Placement = PlacementMode.Mouse,
+            PlacementTarget = this,
+            IsHitTestVisible = false,
+            Background = PanelBrush,
+            BorderBrush = TooltipBorderBrush,
+            BorderThickness = new Thickness(1),
+            Foreground = FreezeBrush("#F3F5F9"),
+            Padding = new Thickness(10, 7, 10, 7)
+        };
     }
 
     public void SetData(Observation[] weekly, Observation[] five, DateTimeOffset start, DateTimeOffset end,
@@ -46,20 +66,32 @@ public sealed class HistoryChart : FrameworkElement
         InvalidateVisual();
     }
 
-    private Rect Plot => new(48, 25, Math.Max(0, ActualWidth - 111), Math.Max(0, ActualHeight - 65));
+    private Rect Plot => new(44, 18, Math.Max(0, ActualWidth - 108), Math.Max(0, ActualHeight - 48));
     private double X(DateTimeOffset t, Rect r) => r.Left + (t - _viewStart).TotalSeconds / (_viewEnd - _viewStart).TotalSeconds * r.Width;
     private static double Y(int value, Rect r) => r.Bottom - value / 100d * r.Height;
-    private static SolidColorBrush BrushFrom(string hex)
+
+    private static SolidColorBrush FreezeBrush(string hex)
     {
         var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
         brush.Freeze();
         return brush;
     }
-    private static SolidColorBrush Ink(Color c) => new(c);
-    private void Label(DrawingContext dc, string value, double x, double y, Brush brush, double size = 12)
+
+    private static Pen FreezePen(Brush brush, double thickness, DashStyle? dash = null)
     {
+        var pen = new Pen(brush, thickness) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        if (dash is not null) pen.DashStyle = dash;
+        pen.Freeze();
+        return pen;
+    }
+
+    private void Label(DrawingContext dc, string value, double x, double y, Brush brush, double size = 11.5, FontWeight? weight = null)
+    {
+        var typeface = weight is { } w
+            ? new Typeface(UiTypeface.FontFamily, FontStyles.Normal, w, FontStretches.Normal)
+            : UiTypeface;
         var text = new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            typeface, size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         dc.DrawText(text, new Point(x, y));
     }
 
@@ -79,13 +111,16 @@ public sealed class HistoryChart : FrameworkElement
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         var r = Plot;
         if (r.Width < 30 || r.Height < 20 || _viewEnd <= _viewStart) return;
-        var grid = new Pen(GridBrush, 1);
+
+        // Subtle horizontal dashed gridlines only (no noisy box grid)
         for (int i = 0; i <= 4; i++)
         {
             double y = r.Top + r.Height * i / 4;
-            dc.DrawLine(grid, new Point(r.Left, y), new Point(r.Right, y));
-            Label(dc, $"{100 - 25 * i}%", 1, y - 8, TextBrush);
+            dc.DrawLine(i == 4 ? BaselinePen : GridPen, new Point(r.Left, y), new Point(r.Right, y));
+            Label(dc, $"{100 - 25 * i}%", 2, y - 7.5, TextBrush, 11);
         }
+
+        // Clean X-axis timestamps
         bool calendar = _end - _start >= TimeSpan.FromDays(7) && _viewEnd - _viewStart >= TimeSpan.FromDays(1);
         if (calendar)
         {
@@ -94,9 +129,8 @@ public sealed class HistoryChart : FrameworkElement
             {
                 var time = new DateTimeOffset(local);
                 double x = X(time, r);
-                dc.DrawLine(grid, new Point(x, r.Top), new Point(x, r.Bottom));
                 string label = local.ToString("dd.MM", CultureInfo.InvariantCulture);
-                Label(dc, label, Math.Clamp(x - 16, 0, Math.Max(0, ActualWidth - 40)), r.Bottom + 8, TextBrush);
+                Label(dc, label, Math.Clamp(x - 16, 0, Math.Max(0, ActualWidth - 40)), r.Bottom + 9, TextBrush, 11);
                 local = local.AddDays(1);
             }
         }
@@ -106,57 +140,58 @@ public sealed class HistoryChart : FrameworkElement
             for (int i = 0; i <= ticks; i++)
             {
                 double x = r.Left + r.Width * i / ticks;
-                dc.DrawLine(grid, new Point(x, r.Top), new Point(x, r.Bottom));
                 var time = _viewStart + TimeSpan.FromTicks((long)((_viewEnd - _viewStart).Ticks * (double)i / ticks));
                 string label = time.ToLocalTime().ToString((_viewEnd - _viewStart).TotalHours > 24 ? "dd.MM HH:mm" : "HH:mm");
-                double half = label.Length * 3.2;
-                Label(dc, label, Math.Clamp(x - half, 0, Math.Max(0, ActualWidth - half * 2)), r.Bottom + 8, TextBrush);
+                double half = label.Length * 3.1;
+                Label(dc, label, Math.Clamp(x - half, 0, Math.Max(0, ActualWidth - half * 2)), r.Bottom + 9, TextBrush, 11);
             }
         }
-        if (_showWeekly) DrawSeries(dc, _weekly, WeeklyColor, r);
-        if (_showFive) DrawSeries(dc, _five, FiveHourColor, r);
-        var labels = new List<(Observation Point, Color Color)>();
-        if (_showWeekly && LastVisible(_weekly) is { } week) labels.Add((week, WeeklyColor));
-        if (_showFive && LastVisible(_five) is { } five) labels.Add((five, FiveHourColor));
+
+        if (_showWeekly) DrawSeries(dc, _weekly, WeeklyStyle, r);
+        if (_showFive) DrawSeries(dc, _five, FiveHourStyle, r);
+
+        if (_hoverX is { } hx && hx >= r.Left && hx <= r.Right)
+            dc.DrawLine(CrosshairPen, new Point(hx, r.Top), new Point(hx, r.Bottom));
+
+        // Modern endpoint dot with soft halo + pill badge
+        var labels = new List<(Observation Point, SeriesStyle Style)>();
+        if (_showWeekly && LastVisible(_weekly) is { } week) labels.Add((week, WeeklyStyle));
+        if (_showFive && LastVisible(_five) is { } five) labels.Add((five, FiveHourStyle));
         labels.Sort((a, b) => b.Point.Remaining.CompareTo(a.Point.Remaining));
         Rect? previousLabel = null;
-        foreach (var (point, color) in labels)
+        foreach (var (point, style) in labels)
         {
-            double y = Y(point.Remaining, r);
-            double labelX = Math.Min(X(point.At, r) + 6, ActualWidth - 54);
-            double labelY = Math.Clamp(y - 10, r.Top - 10, r.Bottom - 10);
-            var label = new Rect(labelX, labelY, 52, 20);
+            double px = X(point.At, r);
+            double py = Y(point.Remaining, r);
+            double labelX = Math.Min(px + 9, ActualWidth - 54);
+            double labelY = Math.Clamp(py - 11, r.Top - 11, r.Bottom - 11);
+            var label = new Rect(labelX, labelY, 50, 22);
             if (previousLabel is { } previous)
             {
-                previous.Inflate(2, 2);
+                previous.Inflate(2, 3);
                 if (previous.IntersectsWith(label))
                 {
                     double above = previous.Top - label.Height;
                     double below = previous.Bottom;
-                    label.Y = above >= r.Top - 10 ? above : below;
+                    label.Y = above >= r.Top - 11 ? above : below;
                 }
             }
             previousLabel = label;
-            var ink = Ink(color);
-            dc.DrawEllipse(ink, null, new Point(X(point.At, r), y), 3.5, 3.5);
-            dc.DrawRoundedRectangle(PanelBrush, new Pen(ink, 1), label, 5, 5);
-            Label(dc, $"{point.Remaining}%", label.X + 5, label.Y + 1, ink, 13);
+
+            dc.DrawEllipse(style.HaloBrush, null, new Point(px, py), 8, 8);
+            dc.DrawEllipse(style.Ink, null, new Point(px, py), 4, 4);
+            dc.DrawRoundedRectangle(PanelBrush, style.BadgePen, label, 7, 7);
+            Label(dc, $"{point.Remaining}%", label.X + 8, label.Y + 3, style.Ink, 12, FontWeights.SemiBold);
         }
     }
 
     private Observation? LastVisible(Observation[] points) =>
         points.LastOrDefault(p => p.At >= _viewStart && p.At <= _viewEnd);
 
-    private void DrawSeries(DrawingContext dc, Observation[] points, Color color, Rect r)
+    private void DrawSeries(DrawingContext dc, Observation[] points, SeriesStyle style, Rect r)
     {
         if (points.Length == 0) return;
-        var ink = Ink(color);
-        var muted = Ink(Color.FromRgb((byte)(color.R * .58 + 12), (byte)(color.G * .58 + 19), (byte)(color.B * .58 + 24)));
-        const double thickness = 3;
-        var pen = new Pen(ink, thickness) { LineJoin = PenLineJoin.Round };
-        var mutedPen = new Pen(muted, thickness) { LineJoin = PenLineJoin.Round };
-        var fill = new LinearGradientBrush(Color.FromArgb(24, color.R, color.G, color.B),
-            Color.FromArgb(0, color.R, color.G, color.B), new Point(0, 0), new Point(0, 1));
+
         var area = new StreamGeometry();
         var normal = new StreamGeometry();
         var gaps = new StreamGeometry();
@@ -199,22 +234,36 @@ public sealed class HistoryChart : FrameworkElement
             }
             a.LineTo(new Point(X(points[^1].At, r), r.Bottom), true, false);
         }
+        area.Freeze();
+        normal.Freeze();
+        gaps.Freeze();
+
         dc.PushClip(new RectangleGeometry(r));
-        dc.DrawGeometry(fill, null, area);
-        dc.DrawGeometry(null, mutedPen, gaps);
-        dc.DrawGeometry(null, pen, normal);
-        if (points.Length == 1) dc.DrawEllipse(ink, null, new Point(X(points[0].At, r), Y(points[0].Remaining, r)), 2, 2);
+        dc.DrawGeometry(style.AreaFill, null, area);
+        dc.DrawGeometry(null, style.MutedPen, gaps);
+        dc.DrawGeometry(null, style.GlowPen, normal);
+        dc.DrawGeometry(null, style.StrokePen, normal);
+        if (points.Length == 1)
+            dc.DrawEllipse(style.Ink, null, new Point(X(points[0].At, r), Y(points[0].Remaining, r)), 2.5, 2.5);
         foreach (var (left, right) in points.Zip(points.Skip(1)))
         {
             if (HistoryAnalysis.ObservedReset(left, right) is not { } reset || reset < _viewStart || reset > _viewEnd) continue;
-            var dashed = new Pen(ink, 1.5) { DashStyle = DashStyles.Dash };
             double x = X(reset, r);
-            dc.DrawLine(dashed, new Point(x, r.Top), new Point(x, r.Bottom));
+            dc.DrawLine(style.ResetPen, new Point(x, r.Top), new Point(x, r.Bottom));
         }
         dc.Pop();
     }
 
-    private void HideTip() { _tip.IsOpen = false; _hover = null; }
+    private void HideTip()
+    {
+        _tip.IsOpen = false;
+        _hover = null;
+        if (_hoverX is not null)
+        {
+            _hoverX = null;
+            InvalidateVisual();
+        }
+    }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
@@ -274,6 +323,9 @@ public sealed class HistoryChart : FrameworkElement
             return;
         }
         if (!r.Contains(p) || r.Width <= 0 || _viewEnd <= _viewStart) { HideTip(); return; }
+        _hoverX = p.X;
+        InvalidateVisual();
+
         var target = _viewStart + TimeSpan.FromTicks((long)((p.X - r.Left) / r.Width * (_viewEnd - _viewStart).Ticks));
         var lines = new List<string>();
         foreach (var (points, name, visible) in new[] {
@@ -293,22 +345,22 @@ public sealed class HistoryChart : FrameworkElement
                 }
                 if (target > left.At && target < right.At && right.At - left.At > TimeSpan.FromMinutes(10))
                 {
-                    lines.Add($"{name} · {(_russian ? "между замерами нет наблюдений" : "no observations between samples")}");
+                    lines.Add($"{name} · {(_russian ? "пропуск наблюдений" : "observation gap")}");
                     lines.Add($"{left.At.ToLocalTime():dd.MM HH:mm} — {right.At.ToLocalTime():dd.MM HH:mm}");
                     continue;
                 }
             }
             Observation? nearest = index == 0 ? points[0] : index == points.Length ? points[^1] :
                 target - points[index - 1].At <= points[index].At - target ? points[index - 1] : points[index];
-            if (Math.Abs(X(nearest.At, r) - p.X) <= 10)
+            if (Math.Abs(X(nearest.At, r) - p.X) <= 12)
                 lines.Add($"{name} · {nearest.Remaining}% · {nearest.At.ToLocalTime():dd.MM HH:mm}" +
                     (nearest.Reset is { } resetAt ? $"\n{(_russian ? "Сброс" : "Reset")}: {resetAt.ToLocalTime():dd.MM HH:mm}" : ""));
         }
         string content = string.Join("\n", lines);
-        if (content.Length == 0) { HideTip(); return; }
+        if (content.Length == 0) { _tip.IsOpen = false; _hover = null; return; }
         if (_hover == content) return;
         _hover = content;
-        _tip.Content = new TextBlock { Text = content, Foreground = TextBrush };
+        _tip.Content = new TextBlock { Text = content, Foreground = FreezeBrush("#F3F5F9") };
         _tip.IsOpen = true;
     }
 
@@ -328,5 +380,45 @@ public sealed class HistoryChart : FrameworkElement
     {
         base.OnMouseLeave(e);
         HideTip();
+    }
+
+    private sealed record SeriesStyle(
+        SolidColorBrush Ink,
+        SolidColorBrush HaloBrush,
+        LinearGradientBrush AreaFill,
+        Pen StrokePen,
+        Pen GlowPen,
+        Pen MutedPen,
+        Pen ResetPen,
+        Pen BadgePen)
+    {
+        public static SeriesStyle Create(Color color)
+        {
+            var ink = new SolidColorBrush(color);
+            ink.Freeze();
+            var halo = new SolidColorBrush(Color.FromArgb(46, color.R, color.G, color.B));
+            halo.Freeze();
+            var glowBrush = new SolidColorBrush(Color.FromArgb(36, color.R, color.G, color.B));
+            glowBrush.Freeze();
+            var muted = new SolidColorBrush(Color.FromArgb(145, color.R, color.G, color.B));
+            muted.Freeze();
+            var resetBrush = new SolidColorBrush(Color.FromArgb(170, color.R, color.G, color.B));
+            resetBrush.Freeze();
+            var area = new LinearGradientBrush(
+                Color.FromArgb(42, color.R, color.G, color.B),
+                Color.FromArgb(0, color.R, color.G, color.B),
+                new Point(0, 0), new Point(0, 1));
+            area.Freeze();
+
+            return new SeriesStyle(
+                ink,
+                halo,
+                area,
+                FreezePen(ink, 2.5),
+                FreezePen(glowBrush, 7),
+                FreezePen(muted, 2),
+                FreezePen(resetBrush, 1.25, new DashStyle([4, 4], 0)),
+                FreezePen(ink, 1));
+        }
     }
 }

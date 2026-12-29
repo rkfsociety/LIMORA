@@ -1,8 +1,7 @@
 using System.Globalization;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using LIMORA.Infrastructure;
 using LIMORA.Models;
 using LIMORA.ViewModels;
 using LIMORA.Services.Settings;
@@ -13,11 +12,6 @@ namespace LIMORA.Views;
 
 public partial class SettingsWindow : Window
 {
-    private const int DwmwaUseImmersiveDarkMode = 20;
-    private const int DwmwaBorderColor = 34;
-    private const int DwmwaCaptionColor = 35;
-    private const int DwmwaTextColor = 36;
-
     private readonly AppSettings _settings;
     private bool _manualOffsetsInitialized;
     private string? _initialState;
@@ -118,13 +112,13 @@ public partial class SettingsWindow : Window
     private static void Localize(DependencyObject root)
     {
         var translations = new Dictionary<string, string> {
-            ["◆  Настройки"] = "◆  Settings", ["Параметры приложения и лимитов"] = "Application and limit settings",
+            ["Настройки"] = "Settings", ["Параметры приложения и лимитов"] = "Application and limit settings",
             ["Основные"] = "General", ["Оформление и лимиты"] = "Appearance and limits",
             ["Предпросмотр оверлея"] = "Overlay preview", ["▣  Отображение"] = "▣  Display",
             ["Режим"] = "Mode", ["Размер текста (DIP)"] = "Text size (DIP)",
             ["Показывать оверлей рядом с Codex / Antigravity"] = "Show overlay near Codex / Antigravity",
             ["Лимиты в две строки"] = "Limits in two rows",
-            ["Время сброса при низком остатке и в подробном режиме"] = "Reset time for low balances and in detailed mode",
+            ["Время сброса при остатке ниже 20% и в подробном режиме"] = "Reset time below 20% and in detailed mode",
             ["⌖  Положение окна"] = "⌖  Window position",
             ["Разрешить перемещение мышью (позиция сохраняется)"] = "Allow dragging with mouse (position is saved)",
             ["Авто к полю ввода"] = "Auto near input", ["Слева"] = "Left", ["Справа"] = "Right", ["Смещение (DIP)"] = "Offset (DIP)",
@@ -246,24 +240,8 @@ public partial class SettingsWindow : Window
         OffsetYBox.IsEnabled = enabled;
     }
 
-    private void ApplyTitleBarTheme()
-    {
-        var handle = new WindowInteropHelper(this).Handle;
-        SetDwmAttribute(handle, DwmwaUseImmersiveDarkMode, 1);
-        SetDwmAttribute(handle, DwmwaCaptionColor, ToColorRef(0x05, 0x17, 0x21));
-        SetDwmAttribute(handle, DwmwaTextColor, ToColorRef(0xF1, 0xF2, 0xF4));
-        SetDwmAttribute(handle, DwmwaBorderColor, ToColorRef(0x35, 0x38, 0x40));
-    }
-
-    private static int ToColorRef(byte red, byte green, byte blue) =>
-        red | (green << 8) | (blue << 16);
-
-    private static void SetDwmAttribute(nint handle, int attribute, int value)
-    {
-        var result = DwmSetWindowAttribute(handle, attribute, ref value, sizeof(int));
-        if (result < 0)
-            Debug.WriteLine($"DwmSetWindowAttribute({attribute}) failed with HRESULT 0x{result:X8}.");
-    }
+    private void ApplyTitleBarTheme() =>
+        WindowsNative.ApplyModernWindowFrame(new WindowInteropHelper(this).Handle);
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
@@ -313,7 +291,4 @@ public partial class SettingsWindow : Window
     }
 
     private void OnCancel(object sender, RoutedEventArgs e) => Close();
-
-    [DllImport("dwmapi.dll", PreserveSig = true)]
-    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int valueSize);
 }

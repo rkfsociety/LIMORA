@@ -10,11 +10,12 @@
     <ApplicationIcon>Assets\limora.ico</ApplicationIcon>
     <AssemblyName>LIMORA</AssemblyName>
     <RootNamespace>LIMORA</RootNamespace>
-    <Version>1.1.20</Version>
+    <Version>1.1.21</Version>
     <Authors>LIMORA</Authors>
-    <Description>Lightweight Codex Desktop rate-limit overlay for Windows.</Description>
+    <Description>Lightweight Codex and Antigravity rate-limit overlay for Windows.</Description>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\limora.ico" />
+    <Resource Include="Assets\limora.png" />
   </ItemGroup>
 </Project>
