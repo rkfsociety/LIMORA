@@ -12,7 +12,7 @@ public sealed class UsageHistory(string directory, LocalLogger logger)
 {
     private readonly List<Observation> _recent = [];
     private DateOnly? _lastDay;
-    private LimitSnapshot? _previous;
+    private readonly Dictionary<string, LimitWindow> _previousWindows = [];
     private readonly HashSet<string> _risks = [];
     public IReadOnlySet<string> Risks => _risks;
 
@@ -61,7 +61,8 @@ public sealed class UsageHistory(string directory, LocalLogger logger)
                 now - last.At >= TimeSpan.FromMinutes(5))
                 pending.Add(new(now, w.Key, w.Name, w.RemainingPercent, w.ResetsAt));
 
-            var old = _previous?.Available.FirstOrDefault(o => o.Key == w.Key);
+            var old = _previousWindows.TryGetValue(w.Key, out var previous) ? previous : null;
+            _previousWindows[w.Key] = w;
             var risk = Estimate(_recent.Concat(pending).Where(o => o.Key == w.Key), now)?.AtRisk == true;
             var newRisk = risk && _risks.Add(w.Key);
             if (!risk) _risks.Remove(w.Key);
@@ -73,7 +74,6 @@ public sealed class UsageHistory(string directory, LocalLogger logger)
                 messages.Add($"{w.DisplayName} · осталось {w.RemainingPercent}%");
             else if (newRisk) messages.Add($"{w.DisplayName} · лимит может закончиться до сброса");
         }
-        _previous = snapshot;
         if (pending.Count == 0) return messages;
         _recent.AddRange(pending);
         try

@@ -4,7 +4,7 @@
  xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
  xmlns:local="clr-namespace:LIMORA.Views"
  Title="LIMORA · Usage history" Icon="/LIMORA;component/Assets/limora.ico"
- Width="960" Height="680" MinWidth="740" MinHeight="540"
+ Width="980" Height="690" MinWidth="780" MinHeight="540"
  WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
  Background="#061B27" Foreground="#F1F7FA" FontFamily="Segoe UI" FontSize="14"
  UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -85,7 +85,7 @@
     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
    </Grid.RowDefinitions>
    <Grid Margin="0,0,0,12">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel Orientation="Horizontal">
      <Border Width="5" CornerRadius="3" Background="#4AF0B0" Margin="0,2,12,2"/>
      <StackPanel>
@@ -93,7 +93,53 @@
       <TextBlock x:Name="Subtitle" Foreground="#BBD5E2" FontSize="13"/>
      </StackPanel>
     </StackPanel>
-    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+     <ToggleButton x:Name="ProviderCodex" Style="{StaticResource Period}" Click="ChangeProvider" Tag="Codex" Padding="10,6">
+      <StackPanel Orientation="Horizontal">
+       <Viewbox Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center">
+        <Canvas Width="24" Height="24">
+         <Path Fill="#FFE6E9EE"
+               Data="M22.28,9.82 A5.98,5.98 0 0 0 21.77,4.91 A6.05,6.05 0 0 0 15.26,2.01 A6.06,6.06 0 0 0 4.98,4.19 A5.98,5.98 0 0 0 0.99,7.09 A6.05,6.05 0 0 0 1.73,14.18 A5.98,5.98 0 0 0 2.24,19.09 A6.05,6.05 0 0 0 8.75,21.99 A6.06,6.06 0 0 0 19.03,19.81 A5.98,5.98 0 0 0 23.02,16.91 A6.05,6.05 0 0 0 22.28,9.82 Z M13.26,22.43 A4.48,4.48 0 0 1 10.38,21.39 L10.52,21.31 L15.30,18.55 A0.79,0.79 0 0 0 15.70,17.87 L15.70,11.13 L17.72,12.30 A0.07,0.07 0 0 1 17.76,12.35 L17.76,17.93 A4.50,4.50 0 0 1 13.26,22.43 Z M3.60,18.30 A4.47,4.47 0 0 1 3.07,15.30 L3.21,15.38 L7.99,18.14 A0.77,0.77 0 0 0 8.78,18.14 L14.62,14.77 L14.62,17.10 A0.08,0.08 0 0 1 14.59,17.17 L9.76,19.96 A4.50,4.50 0 0 1 3.60,18.30 Z M2.34,7.90 A4.49,4.49 0 0 1 4.68,5.92 L4.68,6.09 L4.68,11.61 A0.77,0.77 0 0 0 5.07,12.29 L10.91,15.66 L8.89,16.82 A0.08,0.08 0 0 1 8.81,16.82 L3.98,14.03 A4.50,4.50 0 0 1 2.34,7.90 Z M18.94,11.76 L13.10,8.39 L15.12,7.23 A0.08,0.08 0 0 1 15.20,7.23 L20.03,10.02 A4.50,4.50 0 0 1 19.33,18.13 L19.33,12.44 A0.79,0.79 0 0 0 18.94,11.76 Z M20.95,8.73 L20.81,8.65 L16.03,5.89 A0.79,0.79 0 0 0 15.24,5.89 L9.40,9.26 L9.40,6.93 A0.08,0.08 0 0 1 9.43,6.86 L14.26,4.07 A4.50,4.50 0 0 1 20.95,8.73 Z M8.31,12.87 L6.29,11.70 A0.07,0.07 0 0 1 6.25,11.64 L6.25,6.07 A4.50,4.50 0 0 1 13.63,2.61 L13.49,2.69 L8.71,5.45 A0.79,0.79 0 0 0 8.31,6.13 Z M9.40,10.50 L12.00,9.00 L14.60,10.50 L14.60,13.50 L12.00,15.00 L9.40,13.50 Z"/>
+        </Canvas>
+       </Viewbox>
+       <TextBlock Text="Codex" VerticalAlignment="Center"/>
+      </StackPanel>
+     </ToggleButton>
+     <ToggleButton x:Name="ProviderGemini" Style="{StaticResource Period}" Click="ChangeProvider" Tag="Gemini" Padding="10,6" Margin="3,0">
+      <StackPanel Orientation="Horizontal">
+       <Viewbox Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center">
+        <Canvas Width="24" Height="24">
+         <Path Data="M12,1.5 C13.2,8.1 15.9,10.8 22.5,12 C15.9,13.2 13.2,15.9 12,22.5 C10.8,15.9 8.1,13.2 1.5,12 C8.1,10.8 10.8,8.1 12,1.5 Z">
+          <Path.Fill>
+           <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FF7AB8FF" Offset="0"/>
+            <GradientStop Color="#FFA78BFA" Offset="0.55"/>
+            <GradientStop Color="#FF6EE7B7" Offset="1"/>
+           </LinearGradientBrush>
+          </Path.Fill>
+         </Path>
+        </Canvas>
+       </Viewbox>
+       <TextBlock Text="Gemini" VerticalAlignment="Center"/>
+      </StackPanel>
+     </ToggleButton>
+     <ToggleButton x:Name="ProviderClaude" Style="{StaticResource Period}" Click="ChangeProvider" Tag="Claude" Padding="10,6">
+      <StackPanel Orientation="Horizontal">
+       <Viewbox Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center">
+        <Canvas Width="24" Height="24">
+         <Path Fill="#FFD97757"
+               Data="M12,1.5 A1.15,1.15 0 0 1 13.15,2.65 L13.15,8.20 L17.07,4.28 A1.15,1.15 0 0 1 18.70,5.91 L14.78,9.83 L20.35,9.83 A1.15,1.15 0 0 1 20.35,12.13 L14.78,12.13 L18.70,16.05 A1.15,1.15 0 0 1 17.07,17.68 L13.15,13.76 L13.15,19.35 A1.15,1.15 0 0 1 10.85,19.35 L10.85,13.76 L6.93,17.68 A1.15,1.15 0 0 1 5.30,16.05 L9.22,12.13 L3.65,12.13 A1.15,1.15 0 0 1 3.65,9.83 L9.22,9.83 L5.30,5.91 A1.15,1.15 0 0 1 6.93,4.28 L10.85,8.20 L10.85,2.65 A1.15,1.15 0 0 1 12,1.5 Z">
+          <Path.RenderTransform>
+           <RotateTransform Angle="15" CenterX="12" CenterY="11"/>
+          </Path.RenderTransform>
+         </Path>
+        </Canvas>
+       </Viewbox>
+       <TextBlock Text="Claude" VerticalAlignment="Center"/>
+      </StackPanel>
+     </ToggleButton>
+    </StackPanel>
+    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
      <TextBlock x:Name="PeriodLabel" Foreground="#BBD5E2" VerticalAlignment="Center" Margin="0,0,8,0"/>
      <ToggleButton x:Name="Hours5" Style="{StaticResource Period}" Click="ChangePeriod" Tag="5"/>
      <ToggleButton x:Name="Hours24" Style="{StaticResource Period}" Click="ChangePeriod" Tag="24" Margin="3,0"/>

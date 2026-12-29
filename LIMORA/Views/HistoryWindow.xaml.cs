@@ -16,6 +16,7 @@ public partial class HistoryWindow : Window
     private List<Observation> _data = [];
     private DateTimeOffset? _readThrough;
     private LimitSnapshot? _snapshot;
+    private LimitIcon _provider = LimitIcon.Codex;
     private int _revision;
 
     public HistoryWindow(UsageHistory history, AppSettings settings, Action save, LimitSnapshot? snapshot)
@@ -26,7 +27,6 @@ public partial class HistoryWindow : Window
         _save = save;
         _snapshot = snapshot;
         Title = TitleText.Text = _ru ? "История расхода" : "Usage history";
-        Subtitle.Text = _ru ? "Мониторинг лимитов" : "Limit monitoring";
         PeriodLabel.Text = _ru ? "Период" : "Period";
         Hours5.Content = _ru ? "5 часов" : "5 hours";
         Hours24.Content = _ru ? "24 часа" : "24 hours";
@@ -35,6 +35,7 @@ public partial class HistoryWindow : Window
         FiveLegendText.Text = _ru ? "5 часов" : "5 hours";
         WeeklyAnalyticsTitle.Text = _ru ? "Недельный лимит" : "Weekly limit";
         FiveAnalyticsTitle.Text = _ru ? "Лимит за 5 часов" : "5-hour limit";
+        SetProviderButtons();
         SetPeriodButtons();
         Loaded += (_, _) => { _clock.Start(); Reload(_snapshot); };
         _clock.Tick += (_, _) =>
@@ -65,22 +66,48 @@ public partial class HistoryWindow : Window
         RenderData(now);
     }
 
+    private string ProviderTitle => _provider switch
+    {
+        LimitIcon.Gemini => "Gemini",
+        LimitIcon.Claude => "Claude / GPT",
+        _ => "Codex"
+    };
+
+    private void SetProviderButtons()
+    {
+        ProviderCodex.IsChecked = _provider == LimitIcon.Codex;
+        ProviderGemini.IsChecked = _provider == LimitIcon.Gemini;
+        ProviderClaude.IsChecked = _provider == LimitIcon.Claude;
+        Subtitle.Text = (_ru ? "Мониторинг лимитов · " : "Limit monitoring · ") + ProviderTitle;
+    }
+
+    private void ChangeProvider(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton { Tag: string value } || !Enum.TryParse<LimitIcon>(value, out var provider))
+            return;
+        _provider = provider;
+        SetProviderButtons();
+        RenderData(DateTimeOffset.Now);
+    }
+
     private void RenderData(DateTimeOffset now)
     {
         var start = now.AddHours(-_settings.HistoryHours);
-        string? weeklyKey = HistoryAnalysis.SelectKey(HistoryLimit.Weekly, _snapshot, _data);
-        string? fiveKey = HistoryAnalysis.SelectKey(HistoryLimit.FiveHour, _snapshot, _data);
+        string? weeklyKey = HistoryAnalysis.SelectKey(HistoryLimit.Weekly, _snapshot, _data, _provider);
+        string? fiveKey = HistoryAnalysis.SelectKey(HistoryLimit.FiveHour, _snapshot, _data, _provider);
         var weeklyAll = _data.Where(o => o.Key == weeklyKey).ToArray();
         var fiveAll = _data.Where(o => o.Key == fiveKey).ToArray();
         var weekly = weeklyAll.Where(o => o.At >= start && o.At <= now).ToArray();
         var five = fiveAll.Where(o => o.At >= start && o.At <= now).ToArray();
         WeeklyCard.SetData(HistoryLimit.Weekly, weeklyAll.LastOrDefault(), now, _ru);
         FiveCard.SetData(HistoryLimit.FiveHour, fiveAll.LastOrDefault(), now, _ru);
-        ChartTitle.Text = _ru ? "Остаток лимитов" : "Remaining limits";
+        ChartTitle.Text = (_ru ? "Остаток лимитов · " : "Remaining limits · ") + ProviderTitle;
         SetAnalytics(weekly, weeklyAll, start, now, WeeklyStats, WeeklyForecast);
         SetAnalytics(five, fiveAll, start, now, FiveStats, FiveForecast);
         var last = weeklyAll.Concat(fiveAll).OrderByDescending(o => o.At).FirstOrDefault();
-        Footer.Text = last is null ? (_ru ? "Нет замеров. Откройте Codex для сбора истории." : "No samples. Keep Codex visible to collect history.")
+        Footer.Text = last is null
+            ? (_ru ? $"Нет замеров для {ProviderTitle}. Дождитесь обновления лимитов для сбора истории."
+                : $"No samples for {ProviderTitle}. Wait for limit updates to collect history.")
             : (_ru ? "Последний замер: " : "Last sample: ") + last.At.ToLocalTime().ToString("dd.MM HH:mm")
             + (_ru ? "  ·  Пунктир — сбросы. Колесо — масштаб, перетаскивание — сдвиг, двойной щелчок — сброс масштаба."
                 : "  ·  Dashes mark resets. Scroll to zoom, drag to pan, double-click to reset.");

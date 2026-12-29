@@ -17,11 +17,26 @@ public sealed record Indicator(
     double BarWidth = 0,
     LimitSource? Source = null,
     bool ShowDivider = false,
-    double IconSize = 14)
+    double IconSize = 14,
+    LimitIcon? Icon = null)
 {
-    public bool IsCodexIcon => Source == LimitSource.Codex;
-    public bool IsAntigravityIcon => Source == LimitSource.Antigravity;
-    public bool HasSourceIcon => Source is not null;
+    public bool IsCodexIcon => Icon == LimitIcon.Codex || (Icon is null && Source == LimitSource.Codex);
+    public bool IsAntigravityIcon => Icon == LimitIcon.Gemini || (Icon is null && Source == LimitSource.Antigravity);
+    public bool IsClaudeIcon => Icon == LimitIcon.Claude;
+    public bool HasSourceIcon => Icon is not null || Source is not null;
+}
+
+public sealed record IndicatorGroup(
+    LimitIcon Icon,
+    string IconTooltip,
+    double IconSize,
+    bool ShowDivider,
+    bool Stacked,
+    List<Indicator> Items)
+{
+    public bool IsCodexIcon => Icon == LimitIcon.Codex;
+    public bool IsGeminiIcon => Icon == LimitIcon.Gemini;
+    public bool IsClaudeIcon => Icon == LimitIcon.Claude;
 }
 
 public sealed class OverlayViewModel : INotifyPropertyChanged
@@ -36,6 +51,11 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     public bool Expanded { get; private set; }
     public IReadOnlySet<string> Risks { get; set; } = new HashSet<string>();
     public List<Indicator> Items { get; private set; } = [];
+    public List<IndicatorGroup> Groups { get; private set; } = [];
+    public bool HasData => Groups.Count > 0;
+    public string StatusText { get; private set; } = "Codex недоступен";
+    public string StaleText { get; private set; } = string.Empty;
+    public bool ShowStaleText => !string.IsNullOrEmpty(StaleText);
     public bool TwoRows => _settings.TwoRows && Items.Count > 1;
     public System.Windows.CornerRadius Radius => new(_settings.Radius);
     public Brush Background => new SolidColorBrush(Parse(_settings.BackgroundColor)) { Opacity = _settings.BackgroundOpacity / 100d };
@@ -97,29 +117,40 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         if (_snapshot is null || _snapshot.Windows.Count == 0)
         {
             Text = _codexOnline ? "Лимиты недоступны" : "Codex недоступен";
+            StatusText = Text;
+            StaleText = string.Empty;
+            Groups = [];
             Items = [new(Text, Brushes.Silver, 0, false, [])];
             OnPropertyChanged(nameof(TwoRows));
             OnPropertyChanged(nameof(Items));
+            OnPropertyChanged(nameof(Groups));
+            OnPropertyChanged(nameof(HasData));
+            OnPropertyChanged(nameof(StatusText));
+            OnPropertyChanged(nameof(StaleText));
+            OnPropertyChanged(nameof(ShowStaleText));
             Tooltip = _codexOnline ? "Приложение запущено, но данные о лимитах недоступны." : "Ожидание запуска Codex Desktop или Antigravity.";
             return;
         }
 
         var windows = _settings.SelectWindows(_snapshot);
         var mode = Expanded ? DisplayMode.Detailed : _settings.DisplayMode;
-        var hasMultipleSources = windows.Select(w => w.Source).Distinct().Count() > 1;
-        var iconSize = Math.Round(Math.Clamp(_settings.OverlayFontSize * 0.9, 12, 22));
+        var iconSize = Math.Round(Math.Clamp(_settings.OverlayFontSize * 0.95, 13, 22));
         var twoRows = _settings.TwoRows && windows.Count > 1;
         var secondRow = twoRows ? (windows.Count + 1) / 2 : -1;
-        var anyStale = Stale || windows.Any(w => w.IsStale);
 
         Items = [];
+        Groups = [];
+        List<Indicator>? currentGroupItems = null;
+        LimitIcon? currentGroupIcon = null;
+
         for (var i = 0; i < windows.Count; i++)
         {
             var w = windows[i];
+            var icon = w.Icon;
             var isRowStart = i == 0 || i == secondRow;
-            var sourceChanged = i > 0 && w.Source != windows[i - 1].Source;
-            var showIcon = i == 0 || sourceChanged || (twoRows && i == secondRow);
-            var showDivider = !isRowStart && sourceChanged;
+            var groupChanged = i > 0 && icon != windows[i - 1].Icon;
+            var showIcon = i == 0 || groupChanged || (twoRows && i == secondRow);
+            var showDivider = !isRowStart && groupChanged;
             var isStale = Stale || w.IsStale;
 
             var value = $"{w.RemainingPercent}%";
@@ -138,26 +169,46 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
                 };
                 value += $" · {time}";
             }
-            if (Expanded || _settings.LimitOrder.Count > 0 || w.Source == LimitSource.Antigravity)
+            if (Expanded)
                 value = $"{w.DisplayName}  {value}";
             if (risk) value += " ⚡";
             var color = isStale ? Brushes.Silver : new SolidColorBrush(Parse(ColorFor(_settings, w.RemainingPercent)));
-            var gap = isRowStart ? 0 : (sourceChanged ? Math.Max(10, _settings.Spacing) : _settings.Spacing);
+            var gap = isRowStart ? 0 : (groupChanged ? Math.Max(10, _settings.Spacing) : _settings.Spacing);
             // A 20 DIP ellipse with a 2.5 DIP stroke has a centreline length of 7π stroke widths.
-            Items.Add(new(value, color, gap, mode == DisplayMode.Rings,
+            var flatItem = new Indicator(value, color, gap, mode == DisplayMode.Rings,
                 [7 * Math.PI * w.RemainingPercent / 100, 24], mode == DisplayMode.Bars, w.RemainingPercent * .68,
-                showIcon ? w.Source : null, showDivider, iconSize));
+                showIcon ? w.Source : null, showDivider, iconSize, showIcon ? icon : null);
+            Items.Add(flatItem);
+
+            if (currentGroupItems is null || currentGroupIcon != icon)
+            {
+                currentGroupItems = [];
+                currentGroupIcon = icon;
+                var iconTooltip = icon switch
+                {
+                    LimitIcon.Codex => "Codex",
+                    LimitIcon.Claude => "Claude / GPT",
+                    _ => "Gemini"
+                };
+                Groups.Add(new IndicatorGroup(icon, iconTooltip, iconSize, Groups.Count > 0, twoRows, currentGroupItems));
+            }
+            var groupGap = twoRows || currentGroupItems.Count == 0 ? 0 : _settings.Spacing;
+            currentGroupItems.Add(flatItem with { Gap = groupGap, Source = null, Icon = null, ShowDivider = false });
         }
-        if (Stale) Items.Add(new($"Данные устарели · {_snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}", Brushes.Silver, 12, false, []));
-        else if (anyStale && hasMultipleSources)
-        {
-            // Individual stale items are already shown in silver; keep tooltip informative.
-        }
+
+        StaleText = Stale ? $"Данные устарели · {_snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}" : string.Empty;
+        if (Stale) Items.Add(new(StaleText, Brushes.Silver, 12, false, []));
         if (TwoRows && secondRow > 0 && secondRow < Items.Count)
             Items[secondRow] = Items[secondRow] with { Gap = 0, ShowDivider = false };
+        StatusText = string.Empty;
         OnPropertyChanged(nameof(TwoRows));
         Text = string.Join("  ·  ", Items.Select(i => i.Text));
         OnPropertyChanged(nameof(Items));
+        OnPropertyChanged(nameof(Groups));
+        OnPropertyChanged(nameof(HasData));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StaleText));
+        OnPropertyChanged(nameof(ShowStaleText));
         var plan = string.IsNullOrWhiteSpace(_snapshot.PlanType) ? "" : $"Тариф: {_snapshot.PlanType}. ";
         Tooltip = plan + string.Join("; ", windows.Select(window =>
         {

@@ -44,11 +44,13 @@ public static partial class AntigravityUsageParser
         foreach (var group in groups.EnumerateArray())
         {
             if (group.ValueKind != JsonValueKind.Object) continue;
-            var groupName = ShortenGroupName(GetString(group, "name"));
+            var rawGroupName = GetString(group, "name");
+            var groupName = ShortenGroupName(rawGroupName);
 
             if (!TryGet(group, "buckets", out var buckets) || buckets.ValueKind != JsonValueKind.Array)
                 continue;
 
+            var groupWindows = new List<LimitWindow>();
             foreach (var bucket in buckets.EnumerateArray())
             {
                 if (bucket.ValueKind != JsonValueKind.Object) continue;
@@ -76,13 +78,18 @@ public static partial class AntigravityUsageParser
                 if (!seenKeys.Add(key)) continue;
 
                 var name = string.IsNullOrWhiteSpace(groupName) ? label : $"{groupName} · {label}";
-                windows.Add(new LimitWindow(label, remainingPercent.Value, resetAt, durationMinutes)
+                var icon = ResolveIcon(rawGroupName, id);
+                groupWindows.Add(new LimitWindow(label, remainingPercent.Value, resetAt, durationMinutes)
                 {
                     Key = key,
                     Name = name,
-                    Source = LimitSource.Antigravity
+                    Source = LimitSource.Antigravity,
+                    Icon = icon
                 });
             }
+
+            // Always order shorter windows (5h) before longer windows (weekly), matching Codex.
+            windows.AddRange(groupWindows.OrderBy(w => w.DurationMinutes ?? long.MaxValue));
         }
 
         if (windows.Count == 0)
@@ -178,6 +185,27 @@ public static partial class AntigravityUsageParser
             "w" => count * 10_080,
             _ => null
         };
+    }
+
+    public static LimitIcon ResolveIcon(string? groupName, string? bucketId)
+    {
+        if (!string.IsNullOrWhiteSpace(groupName))
+        {
+            if (groupName.Contains("Claude", StringComparison.OrdinalIgnoreCase) ||
+                groupName.Contains("GPT", StringComparison.OrdinalIgnoreCase))
+                return LimitIcon.Claude;
+            if (groupName.Contains("Gemini", StringComparison.OrdinalIgnoreCase))
+                return LimitIcon.Gemini;
+        }
+
+        if (!string.IsNullOrWhiteSpace(bucketId))
+        {
+            if (bucketId.StartsWith("claude", StringComparison.OrdinalIgnoreCase) ||
+                bucketId.StartsWith("3p-", StringComparison.OrdinalIgnoreCase))
+                return LimitIcon.Claude;
+        }
+
+        return LimitIcon.Gemini;
     }
 
     public static string ShortenGroupName(string? name)

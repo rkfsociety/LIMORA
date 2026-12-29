@@ -1,13 +1,21 @@
 namespace LIMORA.Models;
 
 public enum LimitSource { Codex, Antigravity }
+public enum LimitIcon { Codex, Gemini, Claude }
 public enum TargetApp { Codex, Antigravity }
 
 public sealed record LimitWindow(string Label, int RemainingPercent, DateTimeOffset? ResetsAt, long? DurationMinutes)
 {
+    private readonly LimitIcon? _icon;
+
     public string Key { get; init; } = Label;
     public string Name { get; init; } = Label;
     public LimitSource Source { get; init; } = LimitSource.Codex;
+    public LimitIcon Icon
+    {
+        get => _icon ?? (Source == LimitSource.Codex ? LimitIcon.Codex : LimitIcon.Gemini);
+        init => _icon = value;
+    }
     public bool IsStale { get; init; }
     public string DisplayName => LocalizeName(Name);
 

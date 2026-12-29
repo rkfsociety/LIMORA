@@ -51,6 +51,7 @@ var tests = new (string Name, Action Run)[]
     ("predicts only from consistent recent observations", Forecasts),
     ("analyzes history across cycles and missing samples", HistoryAnalytics),
     ("selects independent history limits and periods", HistoryPeriods),
+    ("filters usage history by Codex, Gemini, and Claude providers", HistoryProviders),
     ("handles multiple resets and long observation gaps", HistoryResetsAndGaps),
     ("formats concise history countdowns in both languages", HistoryCountdowns),
     ("persists observations and sends alerts once", HistoryAndAlerts),
@@ -326,16 +327,16 @@ static void ParsesAntigravityUsage()
                   "name": "Gemini Models",
                   "buckets": [
                     {
-                      "id": "gemini-5h",
-                      "window": "5h",
-                      "remaining_fraction": 0.434,
-                      "reset_time": "2026-12-29T18:00:00Z"
-                    },
-                    {
                       "id": "gemini-weekly",
                       "window": "weekly",
                       "remaining_fraction": 1.0,
                       "reset_time": "1970-01-01T00:00:00Z"
+                    },
+                    {
+                      "id": "gemini-5h",
+                      "window": "5h",
+                      "remaining_fraction": 0.434,
+                      "reset_time": "2026-12-29T18:00:00Z"
                     }
                   ]
                 },
@@ -361,18 +362,21 @@ static void ParsesAntigravityUsage()
     True(snapshot.Windows.All(w => w.Source == LimitSource.Antigravity), "All windows marked as Antigravity");
     Equal("antigravity/gemini-5h/300", snapshot.Windows[0].Key);
     Equal("Gemini · 5 ч", snapshot.Windows[0].DisplayName);
+    Equal(LimitIcon.Gemini, snapshot.Windows[0].Icon);
     Equal(43, snapshot.Windows[0].RemainingPercent);
     Equal(300L, snapshot.Windows[0].DurationMinutes);
     Equal(new DateTimeOffset(2026, 12, 29, 18, 0, 0, TimeSpan.Zero), snapshot.Windows[0].ResetsAt);
 
     Equal("antigravity/gemini-weekly/10080", snapshot.Windows[1].Key);
     Equal("Gemini · Неделя", snapshot.Windows[1].DisplayName);
+    Equal(LimitIcon.Gemini, snapshot.Windows[1].Icon);
     Equal(100, snapshot.Windows[1].RemainingPercent);
     Equal(10_080L, snapshot.Windows[1].DurationMinutes);
     True(snapshot.Windows[1].ResetsAt is null, "Sentinel 1970 reset timestamp must be ignored");
 
     Equal("antigravity/claude-5h/300", snapshot.Windows[2].Key);
     Equal("Claude/GPT · 5 ч", snapshot.Windows[2].DisplayName);
+    Equal(LimitIcon.Claude, snapshot.Windows[2].Icon);
     Equal(78, snapshot.Windows[2].RemainingPercent);
 }
 
@@ -410,13 +414,15 @@ static void CombinesCodexAndAntigravityWithIcons()
         ], "plus", true, false, null, null, now);
     var antigravity = new LimitSnapshot(
         [
-            new("5h", 43, now.AddHours(1), 300) { Key = "antigravity/gemini-5h/300", Name = "Gemini · 5h", Source = LimitSource.Antigravity },
-            new("Week", 70, now.AddDays(5), 10_080) { Key = "antigravity/gemini-weekly/10080", Name = "Gemini · Week", Source = LimitSource.Antigravity }
+            new("5h", 43, now.AddHours(1), 300) { Key = "antigravity/gemini-5h/300", Name = "Gemini · 5h", Source = LimitSource.Antigravity, Icon = LimitIcon.Gemini },
+            new("Week", 70, now.AddDays(5), 10_080) { Key = "antigravity/gemini-weekly/10080", Name = "Gemini · Week", Source = LimitSource.Antigravity, Icon = LimitIcon.Gemini },
+            new("5h", 100, null, 300) { Key = "antigravity/3p-5h/300", Name = "Claude/GPT · 5h", Source = LimitSource.Antigravity, Icon = LimitIcon.Claude },
+            new("Week", 100, null, 10_080) { Key = "antigravity/3p-weekly/10080", Name = "Claude/GPT · Week", Source = LimitSource.Antigravity, Icon = LimitIcon.Claude }
         ], null, null, null, null, null, now.AddSeconds(5));
 
     var combined = LimitSnapshot.Combine(codex, antigravity)!;
-    Equal(4, combined.Windows.Count);
-    Equal(4, combined.Available.Count);
+    Equal(6, combined.Windows.Count);
+    Equal(6, combined.Available.Count);
     Equal("plus", combined.PlanType);
 
     var settings = new AppSettings { DisplayMode = DisplayMode.Compact };
@@ -424,19 +430,20 @@ static void CombinesCodexAndAntigravityWithIcons()
     vm.SetCodexOnline(true);
     vm.SetSnapshot(combined);
 
-    Equal(4, vm.Items.Count);
-    True(vm.Items[0].IsCodexIcon && !vm.Items[0].ShowDivider, "First Codex item shows Codex icon without divider");
-    True(!vm.Items[1].HasSourceIcon && !vm.Items[1].ShowDivider, "Second Codex item omits duplicate icon");
-    True(vm.Items[2].IsAntigravityIcon && vm.Items[2].ShowDivider, "First Antigravity item shows Antigravity icon and divider");
-    True(!vm.Items[3].HasSourceIcon && !vm.Items[3].ShowDivider, "Second Antigravity item omits duplicate icon");
-    True(vm.Items[2].Text.Contains("Gemini · 5 ч") && vm.Items[2].Text.Contains("43%"), "Antigravity item shows group name and percent");
+    Equal(6, vm.Items.Count);
+    Equal(3, vm.Groups.Count);
+    True(vm.Groups[0].IsCodexIcon && !vm.Groups[0].ShowDivider && vm.Groups[0].Items.Count == 2, "Codex group");
+    True(vm.Groups[1].IsGeminiIcon && vm.Groups[1].ShowDivider && vm.Groups[1].Items.Count == 2, "Gemini group");
+    True(vm.Groups[2].IsClaudeIcon && vm.Groups[2].ShowDivider && vm.Groups[2].Items.Count == 2, "Claude group");
+    True(!vm.Items[2].Text.Contains("Gemini") && !vm.Items[4].Text.Contains("Claude"), "No text provider labels in normal view");
+    True(vm.Items[2].Text.Contains("43%"), "Percent remains visible");
     True(vm.Tooltip.Contains("Codex") && vm.Tooltip.Contains("Antigravity"), "Tooltip includes both sources");
 
     settings.TwoRows = true;
     vm.UpdateSettings(settings);
     True(vm.TwoRows, "Two rows enabled");
-    True(vm.Items[0].IsCodexIcon && vm.Items[2].IsAntigravityIcon, "Each row starts with its source icon");
-    True(!vm.Items[2].ShowDivider && vm.Items[2].Gap == 0, "Second row clears divider and gap");
+    True(vm.Groups.All(g => g.Stacked && g.Items.Count == 2), "Each provider stays grouped vertically without splitting");
+    True(vm.Groups[0].IsCodexIcon && vm.Groups[1].IsGeminiIcon && vm.Groups[2].IsClaudeIcon, "Each group keeps its own icon");
 
     // Partial staleness: stale Antigravity keeps Codex green while dimming Antigravity.
     var staleAg = antigravity with { Windows = antigravity.Windows.Select(w => w with { IsStale = true }).ToArray() };
@@ -893,6 +900,43 @@ static void HistoryCountdowns()
     Equal("1 d 2 h 3 m", Format(1563, false));
     Equal("5 м", Format(5, true));
     Equal("0 m", Format(-1, false));
+}
+
+static void HistoryProviders()
+{
+    var now = DateTimeOffset.UtcNow;
+    Observation[] points =
+    [
+        new(now.AddMinutes(-20), "codex/secondary/10080", "Week", 75, null),
+        new(now.AddMinutes(-20), "codex/primary/300", "5h", 28, null),
+        new(now.AddMinutes(-15), "antigravity/gemini-weekly/10080", "Gemini · Week", 93, null),
+        new(now.AddMinutes(-15), "antigravity/gemini-5h/300", "Gemini · 5h", 73, null),
+        new(now.AddMinutes(-10), "antigravity/3p-weekly/10080", "Claude/GPT · Week", 100, null),
+        new(now.AddMinutes(-10), "antigravity/3p-5h/300", "Claude/GPT · 5h", 100, null)
+    ];
+
+    Equal("codex/secondary/10080", HistoryAnalysis.SelectKey(HistoryLimit.Weekly, null, points, LimitIcon.Codex));
+    Equal("codex/primary/300", HistoryAnalysis.SelectKey(HistoryLimit.FiveHour, null, points, LimitIcon.Codex));
+    Equal("antigravity/gemini-weekly/10080", HistoryAnalysis.SelectKey(HistoryLimit.Weekly, null, points, LimitIcon.Gemini));
+    Equal("antigravity/gemini-5h/300", HistoryAnalysis.SelectKey(HistoryLimit.FiveHour, null, points, LimitIcon.Gemini));
+    Equal("antigravity/3p-weekly/10080", HistoryAnalysis.SelectKey(HistoryLimit.Weekly, null, points, LimitIcon.Claude));
+    Equal("antigravity/3p-5h/300", HistoryAnalysis.SelectKey(HistoryLimit.FiveHour, null, points, LimitIcon.Claude));
+
+    // Alternating Codex and Antigravity snapshots must keep independent alert state per key.
+    var dir = Directory.CreateTempSubdirectory("limora-history-providers-");
+    try
+    {
+        var history = new UsageHistory(dir.FullName, new LocalLogger());
+        var settings = new AppSettings();
+        var reset = now.AddHours(2);
+        var codex25 = new LimitSnapshot([new("5h", 25, reset, 300) { Key = "codex/primary/300", Source = LimitSource.Codex }], null, null, null, null, null, now);
+        var gemini50 = new LimitSnapshot([new("5h", 50, reset, 300) { Key = "antigravity/gemini-5h/300", Name = "Gemini · 5h", Source = LimitSource.Antigravity, Icon = LimitIcon.Gemini }], null, null, null, null, null, now.AddSeconds(10));
+        var codex18 = new LimitSnapshot([new("5h", 18, reset, 300) { Key = "codex/primary/300", Source = LimitSource.Codex }], null, null, null, null, null, now.AddSeconds(20));
+        Equal(0, history.Record(codex25, settings).Count);
+        Equal(0, history.Record(gemini50, settings).Count);
+        Equal(1, history.Record(codex18, settings).Count);
+    }
+    finally { dir.Delete(recursive: true); }
 }
 
 static void HistoryPeriods()

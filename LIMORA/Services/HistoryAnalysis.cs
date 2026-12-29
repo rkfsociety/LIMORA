@@ -11,14 +11,31 @@ public static class HistoryAnalysis
     public static bool Matches(HistoryLimit limit, long? minutes) => limit == HistoryLimit.FiveHour
         ? minutes == 300 : minutes >= 10_000;
 
-    public static string? SelectKey(HistoryLimit limit, LimitSnapshot? snapshot, IEnumerable<Observation> history)
+    public static bool MatchesProvider(string key, string? name, LimitIcon provider)
     {
-        var current = snapshot?.Windows.FirstOrDefault(w => Matches(limit, w.DurationMinutes)
-            || w.DurationMinutes is null && (limit == HistoryLimit.FiveHour ? w.Label == "5h" : w.Label == "Week"));
+        var isAntigravity = key.StartsWith("antigravity/", StringComparison.OrdinalIgnoreCase);
+        if (provider == LimitIcon.Codex) return !isAntigravity;
+        if (!isAntigravity) return false;
+        var isClaude = key.Contains("claude", StringComparison.OrdinalIgnoreCase) ||
+                       key.Contains("/3p-", StringComparison.OrdinalIgnoreCase) ||
+                       (name?.Contains("Claude", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                       (name?.Contains("GPT", StringComparison.OrdinalIgnoreCase) ?? false);
+        return provider == LimitIcon.Claude ? isClaude : !isClaude;
+    }
+
+    public static string? SelectKey(HistoryLimit limit, LimitSnapshot? snapshot, IEnumerable<Observation> history,
+        LimitIcon? provider = null)
+    {
+        var current = snapshot?.Available.FirstOrDefault(w =>
+            (provider is null || w.Icon == provider.Value) &&
+            (Matches(limit, w.DurationMinutes)
+             || w.DurationMinutes is null && (limit == HistoryLimit.FiveHour ? w.Label == "5h" : w.Label == "Week")));
         if (current is not null) return current.Key;
-        return history.Where(o => Matches(limit, Duration(o.Key)) || Duration(o.Key) is null
-                && (limit == HistoryLimit.FiveHour ? o.Name.EndsWith("5h", StringComparison.Ordinal)
-                    : o.Name.EndsWith("Week", StringComparison.Ordinal)))
+        return history.Where(o =>
+                (provider is null || MatchesProvider(o.Key, o.Name, provider.Value)) &&
+                (Matches(limit, Duration(o.Key)) || Duration(o.Key) is null
+                    && (limit == HistoryLimit.FiveHour ? o.Name.EndsWith("5h", StringComparison.Ordinal)
+                        : o.Name.EndsWith("Week", StringComparison.Ordinal))))
             .OrderByDescending(o => o.At)
             .Select(o => o.Key).FirstOrDefault();
     }
