@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Net.Http;
 using System.Windows.Threading;
 using LIMORA.Infrastructure;
 using LIMORA.Models;
@@ -379,10 +380,22 @@ public sealed class AppServices : IDisposable
         catch (Exception ex)
         {
             if (_disposed || System.Windows.Application.Current.Dispatcher.HasShutdownStarted) return;
-            _logger.Write("error", "update_failed", ex.GetType().Name);
+            var failure = ex is HttpRequestException http && http.StatusCode is { } status
+                ? $"{ex.GetType().Name}: HTTP {(int)status}" : ex.GetType().Name;
+            _logger.Write("error", "update_failed", failure);
             if (automatic) return;
+            var message = ex switch
+            {
+                HttpRequestException or HttpIOException or OperationCanceledException =>
+                    "Не удалось связаться с GitHub или загрузить обновление. Проверьте подключение и повторите попытку позже.",
+                InvalidDataException =>
+                    "Данные релиза или контрольная сумма не прошли проверку. Обновление не установлено.",
+                UnauthorizedAccessException or IOException =>
+                    "Не удалось записать обновление в папку LIMORA. Проверьте свободное место и права доступа.",
+                _ => "Не удалось обновить LIMORA. Подробности доступны в локальном журнале."
+            };
             System.Windows.MessageBox.Show(
-                "Не удалось проверить или установить обновление. Проверьте подключение к интернету, место на диске и права на запись в папку LIMORA.",
+                message,
                 "Обновление LIMORA", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
         }
         finally { _updating = false; }

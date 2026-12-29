@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -12,12 +13,14 @@ public sealed class UpdateService : IDisposable
     private const string LatestReleaseUrl = "https://api.github.com/repos/rkfsociety/LIMORA/releases/latest";
     private const long MaximumAssetSize = 512L * 1024 * 1024;
     private static readonly Regex StableTagPattern = new("^v\\d+\\.\\d+\\.\\d+$", RegexOptions.CultureInvariant);
-    private readonly HttpClient _httpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly HttpClient _httpClient;
 
-    public UpdateService()
+    public UpdateService() : this(new HttpClientHandler()) { }
+
+    public UpdateService(HttpMessageHandler handler)
     {
+        _httpClient = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("LIMORA", CurrentVersion.ToString(3)));
-        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
     }
 
     public Version CurrentVersion => typeof(UpdateService).Assembly.GetName().Version is { } version
@@ -42,38 +45,59 @@ public sealed class UpdateService : IDisposable
     public async Task<AvailableUpdate?> FindAvailableUpdateAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        using var response = await _httpClient.GetAsync(LatestReleaseUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        response.EnsureSuccessStatusCode();
-        await using var content = await response.Content.ReadAsStreamAsync(timeout.Token);
-        using var document = await JsonDocument.ParseAsync(content, cancellationToken: timeout.Token);
-        var root = document.RootElement;
+        return await RetryNetworkAsync(async () =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUrl);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            await using var content = await response.Content.ReadAsStreamAsync(timeout.Token);
+            using var document = await JsonDocument.ParseAsync(content, cancellationToken: timeout.Token);
+            var root = document.RootElement;
 
-        var tag = root.GetProperty("tag_name").GetString();
-        if (tag is null || !StableTagPattern.IsMatch(tag) || !Version.TryParse(tag[1..], out var latestVersion))
-            throw new InvalidDataException("The latest LIMORA release has an invalid version tag.");
+            var tag = root.GetProperty("tag_name").GetString();
+            if (tag is null || !StableTagPattern.IsMatch(tag) || !Version.TryParse(tag[1..], out var latestVersion))
+                throw new InvalidDataException("The latest LIMORA release has an invalid version tag.");
 
-        if (latestVersion <= CurrentVersion) return null;
+            if (latestVersion <= CurrentVersion) return null;
 
-        var assets = root.GetProperty("assets");
-        var asset = assets.EnumerateArray().FirstOrDefault(item =>
-            string.Equals(item.GetProperty("name").GetString(), "LIMORA.exe", StringComparison.Ordinal));
-        if (asset.ValueKind is JsonValueKind.Undefined)
-            throw new InvalidDataException("The latest LIMORA release does not contain LIMORA.exe.");
+            var assets = root.GetProperty("assets");
+            var asset = assets.EnumerateArray().FirstOrDefault(item =>
+                string.Equals(item.GetProperty("name").GetString(), "LIMORA.exe", StringComparison.Ordinal));
+            if (asset.ValueKind is JsonValueKind.Undefined)
+                throw new InvalidDataException("The latest LIMORA release does not contain LIMORA.exe.");
 
-        var expectedUrl = new Uri($"https://github.com/rkfsociety/LIMORA/releases/download/{tag}/LIMORA.exe");
-        if (!Uri.TryCreate(asset.GetProperty("browser_download_url").GetString(), UriKind.Absolute, out var downloadUri) ||
-            downloadUri != expectedUrl)
-            throw new InvalidDataException("The latest release asset URL is not the official LIMORA executable.");
+            var expectedUrl = new Uri($"https://github.com/rkfsociety/LIMORA/releases/download/{tag}/LIMORA.exe");
+            if (!Uri.TryCreate(asset.GetProperty("browser_download_url").GetString(), UriKind.Absolute, out var downloadUri) ||
+                downloadUri != expectedUrl)
+                throw new InvalidDataException("The latest release asset URL is not the official LIMORA executable.");
 
-        var digest = asset.GetProperty("digest").GetString();
-        if (digest is null || !Regex.IsMatch(digest, "^sha256:[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant))
-            throw new InvalidDataException("The latest release does not provide a valid SHA-256 digest.");
+            var digest = asset.GetProperty("digest").GetString();
+            if (digest is null || !Regex.IsMatch(digest, "^sha256:[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant))
+                throw new InvalidDataException("The latest release does not provide a valid SHA-256 digest.");
 
-        var size = asset.GetProperty("size").GetInt64();
-        if (size is <= 0 or > MaximumAssetSize)
-            throw new InvalidDataException("The latest release asset has an unexpected file size.");
+            var size = asset.GetProperty("size").GetInt64();
+            if (size is <= 0 or > MaximumAssetSize)
+                throw new InvalidDataException("The latest release asset has an unexpected file size.");
 
-        return new AvailableUpdate(latestVersion, downloadUri, digest[7..].ToLowerInvariant(), size);
+            return new AvailableUpdate(latestVersion, downloadUri, digest[7..].ToLowerInvariant(), size);
+        }, timeout.Token);
+    }
+
+    private static async Task<T> RetryNetworkAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await operation(); }
+            catch (Exception ex) when (attempt < 2 && !cancellationToken.IsCancellationRequested &&
+                (ex is HttpIOException ||
+                 ex is HttpRequestException http && (http.StatusCode is null ||
+                     http.StatusCode == HttpStatusCode.RequestTimeout ||
+                     http.StatusCode == HttpStatusCode.TooManyRequests || (int)http.StatusCode >= 500)))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(attempt == 0 ? 1 : 3), cancellationToken);
+            }
+        }
     }
 
     public async Task<string> DownloadAndStageAsync(AvailableUpdate update, string executablePath)
@@ -92,36 +116,39 @@ public sealed class UpdateService : IDisposable
             File.Delete(stagedPath);
         }
 
-        try
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
+        return await RetryNetworkAsync(async () =>
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
-            using var response = await _httpClient.GetAsync(update.DownloadUri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            response.EnsureSuccessStatusCode();
-            await using (var source = await response.Content.ReadAsStreamAsync(timeout.Token))
-            await using (var destination = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                             128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            try
             {
-                await source.CopyToAsync(destination, timeout.Token);
-                await destination.FlushAsync(timeout.Token);
+                using var response = await _httpClient.GetAsync(update.DownloadUri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                response.EnsureSuccessStatusCode();
+                await using (var source = await response.Content.ReadAsStreamAsync(timeout.Token))
+                await using (var destination = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                {
+                    await source.CopyToAsync(destination, timeout.Token);
+                    await destination.FlushAsync(timeout.Token);
+                }
+
+                var fileInfo = new FileInfo(stagedPath);
+                if (fileInfo.Length != update.Size)
+                    throw new InvalidDataException("The downloaded LIMORA file size does not match the release metadata.");
+
+                await using var verificationStream = File.OpenRead(stagedPath);
+                var actualDigest = Convert.ToHexString(await SHA256.HashDataAsync(verificationStream, timeout.Token)).ToLowerInvariant();
+                if (!CryptographicOperations.FixedTimeEquals(
+                        Convert.FromHexString(actualDigest), Convert.FromHexString(update.Sha256)))
+                    throw new InvalidDataException("The downloaded LIMORA file failed SHA-256 verification.");
+
+                return stagedPath;
             }
-
-            var fileInfo = new FileInfo(stagedPath);
-            if (fileInfo.Length != update.Size)
-                throw new InvalidDataException("The downloaded LIMORA file size does not match the release metadata.");
-
-            await using var verificationStream = File.OpenRead(stagedPath);
-            var actualDigest = Convert.ToHexString(await SHA256.HashDataAsync(verificationStream, timeout.Token)).ToLowerInvariant();
-            if (!CryptographicOperations.FixedTimeEquals(
-                    Convert.FromHexString(actualDigest), Convert.FromHexString(update.Sha256)))
-                throw new InvalidDataException("The downloaded LIMORA file failed SHA-256 verification.");
-
-            return stagedPath;
-        }
-        catch
-        {
-            TryDelete(stagedPath);
-            throw;
-        }
+            catch
+            {
+                TryDelete(stagedPath);
+                throw;
+            }
+        }, timeout.Token);
     }
 
     public void StartInstallAfterExit(string stagedPath, string executablePath, int processId, bool retryOnLock = false,

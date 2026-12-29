@@ -29,6 +29,7 @@ var tests = new (string Name, Action Run)[]
     ("missing Codex CLI reports unavailable limits", MissingCodexCliReportsUnavailable),
     ("respects automatic update preferences and retry intervals", AutomaticUpdates),
     ("reuses only verified update downloads", CachedUpdate),
+    ("retries transient update downloads and verifies the result", RetriesUpdateDownload),
     ("installs only newer downloaded releases", () =>
     {
         True(UpdateService.IsNewerInstallation(new Version(1, 1, 10, 0), new Version(1, 1, 9, 0)), "Newer release");
@@ -456,6 +457,32 @@ static void CachedUpdate()
     finally { dir.Delete(recursive: true); }
 }
 
+static void RetriesUpdateDownload()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-retry-");
+    try
+    {
+        byte[] content = [1, 2, 3];
+        var calls = 0;
+        using var service = new UpdateService(new TestUpdateHandler(request =>
+        {
+            True(!request.Headers.Accept.Any(), "Binary downloads must not request GitHub JSON");
+            calls++;
+            return new HttpResponseMessage(calls == 1
+                ? System.Net.HttpStatusCode.ServiceUnavailable : System.Net.HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(content)
+            };
+        }));
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content));
+        var update = new AvailableUpdate(new Version(1, 2, 3), new Uri("https://example.com/LIMORA.exe"), hash, content.Length);
+        var path = service.DownloadAndStageAsync(update, Path.Combine(dir.FullName, "LIMORA.exe")).GetAwaiter().GetResult();
+        Equal(2, calls);
+        True(File.ReadAllBytes(path).SequenceEqual(content), "Verified download contents");
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
 static void RoundTripsSettings()
 {
     var settings = new AppSettings
@@ -794,4 +821,10 @@ static async Task VerifyLocalAppServer()
     await provider.RefreshAsync();
     Console.WriteLine($"PASS installed Codex app-server returned rate limits: {provider.HasCurrentSnapshot}");
     if (!provider.HasCurrentSnapshot) throw new InvalidOperationException("Codex app-server did not return a rate-limit snapshot.");
+}
+
+sealed class TestUpdateHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        => Task.FromResult(respond(request));
 }
