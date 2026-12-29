@@ -65,7 +65,7 @@
                 <TextBlock x:Name="OverlayFontSizeValue" Grid.Column="1" HorizontalAlignment="Right"/>
               </Grid>
             </Grid>
-            <CheckBox x:Name="ShowOverlayBox" Content="Показывать оверлей рядом с Codex" Margin="0,12,0,0"/>
+            <CheckBox x:Name="ShowOverlayBox" Content="Показывать оверлей рядом с Codex / Antigravity" Margin="0,12,0,0"/>
             <CheckBox x:Name="TwoRowsBox" Content="Лимиты в две строки"/>
             <CheckBox x:Name="ShowResetTimeBox" Content="Время сброса при низком остатке и в подробном режиме"/>
           </StackPanel>
@@ -74,11 +74,12 @@
         <Border Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource CardBorderBrush}"
                 BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0">
           <StackPanel>
-            <TextBlock Text="⌖  Положение у поля ввода" Style="{StaticResource SectionTitleStyle}"/>
+            <TextBlock Text="⌖  Положение окна" Style="{StaticResource SectionTitleStyle}"/>
+            <CheckBox x:Name="AllowMoveBox" Content="Разрешить перемещение мышью (позиция сохраняется)" Margin="0,0,0,10"/>
             <UniformGrid Columns="3">
-              <RadioButton x:Name="AutomaticPositionRadio" GroupName="OverlayPosition" Content="Авто"/>
-              <RadioButton x:Name="LeftPositionRadio" GroupName="OverlayPosition" Content="Слева" Margin="5,0"/>
-              <RadioButton x:Name="RightPositionRadio" GroupName="OverlayPosition" Content="Справа"/>
+              <RadioButton x:Name="LeftPositionRadio" GroupName="OverlayPosition" Content="Слева"/>
+              <RadioButton x:Name="RightPositionRadio" GroupName="OverlayPosition" Content="Справа" Margin="5,0"/>
+              <RadioButton x:Name="AutomaticPositionRadio" GroupName="OverlayPosition" Content="Авто к полю ввода"/>
             </UniformGrid>
             <TextBlock Text="Смещение (DIP)" Margin="0,10,0,6" Foreground="{StaticResource MutedTextBrush}"/>
             <UniformGrid Columns="2">
@@ -91,7 +92,7 @@
                 <local:NumberBox x:Name="OffsetYBox" Minimum="-4000" Maximum="4000" AutomationProperties.Name="Смещение по Y"/>
               </DockPanel>
             </UniformGrid>
-            <TextBlock Text="Калибровка в меню трея сохраняется для каждого монитора и размера окна."
+            <TextBlock Text="При включённом перемещении перетащите панель мышью — новое место сохранится автоматически для каждого окна, монитора и размера."
                        Foreground="{StaticResource MutedTextBrush}" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
@@ -124,7 +125,7 @@
                 BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0">
           <StackPanel>
             <TextBlock Text="▷  Запуск и фоновые задачи" Style="{StaticResource SectionTitleStyle}"/>
-            <CheckBox x:Name="StartWithWindowsBox" Content="Отслеживать Codex при входе в Windows"/>
+            <CheckBox x:Name="StartWithWindowsBox" Content="Отслеживать Codex и Antigravity при входе в Windows"/>
             <CheckBox x:Name="AdaptiveBox" Content="Учитывать активность и сбросы при опросе"/>
             <CheckBox x:Name="AlertsBox" Content="Уведомлять о расходе и восстановлении лимитов"/>
             <CheckBox x:Name="ShortcutBox" Content="Ctrl + Alt + L — подробности на 8 секунд"/>

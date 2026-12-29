@@ -7,7 +7,22 @@ using Color = System.Windows.Media.Color;
 
 namespace LIMORA.ViewModels;
 
-public sealed record Indicator(string Text, Brush Color, double Gap, bool Ring, DoubleCollection Dash, bool Bar = false, double BarWidth = 0);
+public sealed record Indicator(
+    string Text,
+    Brush Color,
+    double Gap,
+    bool Ring,
+    DoubleCollection Dash,
+    bool Bar = false,
+    double BarWidth = 0,
+    LimitSource? Source = null,
+    bool ShowDivider = false,
+    double IconSize = 14)
+{
+    public bool IsCodexIcon => Source == LimitSource.Codex;
+    public bool IsAntigravityIcon => Source == LimitSource.Antigravity;
+    public bool HasSourceIcon => Source is not null;
+}
 
 public sealed class OverlayViewModel : INotifyPropertyChanged
 {
@@ -15,7 +30,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     private LimitSnapshot? _snapshot;
     private bool _codexOnline;
     private bool _calibrating;
-    private string _text = "Codex недоступен";
+    private string _text = "Codex / Antigravity недоступны";
     public LimitSnapshot? Snapshot => _snapshot;
     public bool Stale { get; private set; }
     public bool Expanded { get; private set; }
@@ -29,7 +44,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         percent <= settings.CriticalThreshold ? settings.CriticalColor :
         percent <= settings.WarningThreshold ? settings.WarningColor : settings.NormalColor;
 
-    private string _tooltip = "Ожидание запуска Codex Desktop.";
+    private string _tooltip = "Ожидание запуска Codex Desktop или Antigravity.";
 
     public OverlayViewModel(AppSettings settings) => _settings = settings;
 
@@ -45,7 +60,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         if (_codexOnline == online) return;
         _codexOnline = online;
         if (_snapshot is null) Rebuild();
-        if (!online) Tooltip = "Codex Desktop недоступен.";
+        if (!online) Tooltip = "Codex Desktop и Antigravity недоступны.";
     }
 
     public void SetSnapshot(LimitSnapshot? snapshot)
@@ -85,17 +100,30 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
             Items = [new(Text, Brushes.Silver, 0, false, [])];
             OnPropertyChanged(nameof(TwoRows));
             OnPropertyChanged(nameof(Items));
-            Tooltip = _codexOnline ? "Codex запущен, но данные о лимитах недоступны." : "Ожидание запуска Codex Desktop.";
+            Tooltip = _codexOnline ? "Приложение запущено, но данные о лимитах недоступны." : "Ожидание запуска Codex Desktop или Antigravity.";
             return;
         }
 
         var windows = _settings.SelectWindows(_snapshot);
         var mode = Expanded ? DisplayMode.Detailed : _settings.DisplayMode;
+        var hasMultipleSources = windows.Select(w => w.Source).Distinct().Count() > 1;
+        var iconSize = Math.Round(Math.Clamp(_settings.OverlayFontSize * 0.9, 12, 22));
+        var twoRows = _settings.TwoRows && windows.Count > 1;
+        var secondRow = twoRows ? (windows.Count + 1) / 2 : -1;
+        var anyStale = Stale || windows.Any(w => w.IsStale);
+
         Items = [];
-        foreach (var w in windows)
+        for (var i = 0; i < windows.Count; i++)
         {
+            var w = windows[i];
+            var isRowStart = i == 0 || i == secondRow;
+            var sourceChanged = i > 0 && w.Source != windows[i - 1].Source;
+            var showIcon = i == 0 || sourceChanged || (twoRows && i == secondRow);
+            var showDivider = !isRowStart && sourceChanged;
+            var isStale = Stale || w.IsStale;
+
             var value = $"{w.RemainingPercent}%";
-            var risk = !Stale && Risks.Contains(w.Key);
+            var risk = !isStale && Risks.Contains(w.Key);
             var detailed = mode == DisplayMode.Detailed ||
                 w.RemainingPercent <= _settings.WarningThreshold ||
                 mode == DisplayMode.Adaptive && risk;
@@ -110,25 +138,34 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
                 };
                 value += $" · {time}";
             }
-            if (Expanded || _settings.LimitOrder.Count > 0) value = $"{w.DisplayName}  {value}";
+            if (Expanded || _settings.LimitOrder.Count > 0 || w.Source == LimitSource.Antigravity)
+                value = $"{w.DisplayName}  {value}";
             if (risk) value += " ⚡";
-            var color = Stale ? Brushes.Silver : new SolidColorBrush(Parse(ColorFor(_settings, w.RemainingPercent)));
+            var color = isStale ? Brushes.Silver : new SolidColorBrush(Parse(ColorFor(_settings, w.RemainingPercent)));
+            var gap = isRowStart ? 0 : (sourceChanged ? Math.Max(10, _settings.Spacing) : _settings.Spacing);
             // A 20 DIP ellipse with a 2.5 DIP stroke has a centreline length of 7π stroke widths.
-            Items.Add(new(value, color, Items.Count == 0 ? 0 : _settings.Spacing, mode == DisplayMode.Rings,
-                [7 * Math.PI * w.RemainingPercent / 100, 24], mode == DisplayMode.Bars, w.RemainingPercent * .68));
+            Items.Add(new(value, color, gap, mode == DisplayMode.Rings,
+                [7 * Math.PI * w.RemainingPercent / 100, 24], mode == DisplayMode.Bars, w.RemainingPercent * .68,
+                showIcon ? w.Source : null, showDivider, iconSize));
         }
         if (Stale) Items.Add(new($"Данные устарели · {_snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}", Brushes.Silver, 12, false, []));
-        if (TwoRows)
+        else if (anyStale && hasMultipleSources)
         {
-            var secondRow = (Items.Count + 1) / 2;
-            Items[secondRow] = Items[secondRow] with { Gap = 0 };
+            // Individual stale items are already shown in silver; keep tooltip informative.
         }
+        if (TwoRows && secondRow > 0 && secondRow < Items.Count)
+            Items[secondRow] = Items[secondRow] with { Gap = 0, ShowDivider = false };
         OnPropertyChanged(nameof(TwoRows));
         Text = string.Join("  ·  ", Items.Select(i => i.Text));
         OnPropertyChanged(nameof(Items));
         var plan = string.IsNullOrWhiteSpace(_snapshot.PlanType) ? "" : $"Тариф: {_snapshot.PlanType}. ";
         Tooltip = plan + string.Join("; ", windows.Select(window =>
-            $"{window.DisplayName}: осталось {window.RemainingPercent}%" + (window.ResetsAt is { } reset ? $", сброс в {FormatResetTime(reset, window.DurationMinutes)}" : "")));
+        {
+            var sourceLabel = window.Source == LimitSource.Antigravity ? "Antigravity" : "Codex";
+            var staleSuffix = (Stale || window.IsStale) ? " (устарели)" : "";
+            var resetSuffix = window.ResetsAt is { } reset ? $", сброс в {FormatResetTime(reset, window.DurationMinutes)}" : "";
+            return $"{sourceLabel} {window.DisplayName}: осталось {window.RemainingPercent}%{resetSuffix}{staleSuffix}";
+        }));
         if (_snapshot.ResetCreditsAvailable is int credits)
             Tooltip += $". Доступно сбросов: {credits}.";
         if (_snapshot.OrdinaryUsageAllowed is false)

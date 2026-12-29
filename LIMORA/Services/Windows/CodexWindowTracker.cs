@@ -16,8 +16,10 @@ public sealed class CodexWindowTracker : IDisposable
     private readonly WindowsNative.WinEventProc _callback;
     private readonly DispatcherTimer _coalesceTimer;
     private readonly DispatcherTimer _discoveryTimer;
-    private nint _target;
+    private nint _codexTarget;
+    private nint _antigravityTarget;
     private nint _overlay;
+    private TargetApp _preferredApp = TargetApp.Codex;
     private bool _disposed;
 
     public CodexWindowTracker(LocalLogger logger)
@@ -42,6 +44,8 @@ public sealed class CodexWindowTracker : IDisposable
 
     public event Action<TargetWindowState?>? StateChanged;
     public TargetWindowState? CurrentState { get; private set; }
+    public TargetWindowState? CodexState { get; private set; }
+    public TargetWindowState? AntigravityState { get; private set; }
 
     public void SetOverlayWindow(Window overlay)
     {
@@ -50,6 +54,7 @@ public sealed class CodexWindowTracker : IDisposable
 
     public void Start()
     {
+        Hook(WindowsNative.EventSystemForeground);
         Hook(WindowsNative.EventObjectShow);
         Hook(WindowsNative.EventObjectHide);
         Hook(WindowsNative.EventObjectDestroy);
@@ -70,7 +75,23 @@ public sealed class CodexWindowTracker : IDisposable
     private void OnWinEvent(nint hook, uint eventType, nint hwnd, int objectId, int childId, uint eventThread, uint eventTime)
     {
         if (_disposed || hwnd == 0 || objectId != WindowsNative.ObjidWindow || childId != 0) return;
-        if (_target != 0 && hwnd == _target)
+
+        if (eventType == WindowsNative.EventSystemForeground)
+        {
+            if (_codexTarget != 0 && hwnd == _codexTarget)
+            {
+                _preferredApp = TargetApp.Codex;
+                ScheduleStateRefresh();
+            }
+            else if (_antigravityTarget != 0 && hwnd == _antigravityTarget)
+            {
+                _preferredApp = TargetApp.Antigravity;
+                ScheduleStateRefresh();
+            }
+            return;
+        }
+
+        if ((_codexTarget != 0 && hwnd == _codexTarget) || (_antigravityTarget != 0 && hwnd == _antigravityTarget))
         {
             if (eventType is WindowsNative.EventObjectLocationChange or WindowsNative.EventSystemMinimizeStart or WindowsNative.EventSystemMinimizeEnd)
                 ScheduleStateRefresh();
@@ -79,7 +100,7 @@ public sealed class CodexWindowTracker : IDisposable
             return;
         }
 
-        if (eventType == WindowsNative.EventObjectShow && _target == 0)
+        if (eventType == WindowsNative.EventObjectShow && (_codexTarget == 0 || _antigravityTarget == 0))
             Application.Current.Dispatcher.BeginInvoke(DiscoverTarget, DispatcherPriority.Background);
     }
 
@@ -95,51 +116,95 @@ public sealed class CodexWindowTracker : IDisposable
     private void DiscoverTarget()
     {
         if (_disposed) return;
-        var found = WindowsNative.EnumerateTopLevelWindows()
+        var windows = WindowsNative.EnumerateTopLevelWindows()
             .Where(WindowsNative.IsWindowVisible)
             .Select(hwnd => (Hwnd: hwnd, Path: GetWindowPath(hwnd)))
+            .ToArray();
+
+        var foundCodex = windows
             .Where(item => IsCodexDesktopPath(item.Path))
             .Select(item => item.Hwnd)
             .OrderByDescending(GetWindowArea)
             .FirstOrDefault();
 
-        if (found == 0)
+        var foundAntigravity = windows
+            .Where(item => IsAntigravityDesktopPath(item.Path))
+            .Select(item => item.Hwnd)
+            .OrderByDescending(GetWindowArea)
+            .FirstOrDefault();
+
+        var changed = false;
+        if (foundCodex != _codexTarget)
         {
-            if (_target != 0)
-            {
-                _target = 0;
-                CurrentState = null;
+            if (foundCodex == 0 && _codexTarget != 0)
                 _logger.Write("info", "codex_window_closed", "Codex Desktop main window is not available.");
-                StateChanged?.Invoke(null);
-            }
-            return;
+            else if (foundCodex != 0)
+                _logger.Write("info", "codex_window_found", "A Codex Desktop window was detected.");
+            _codexTarget = foundCodex;
+            changed = true;
         }
 
-        if (found == _target) return;
+        if (foundAntigravity != _antigravityTarget)
+        {
+            if (foundAntigravity == 0 && _antigravityTarget != 0)
+                _logger.Write("info", "antigravity_window_closed", "Antigravity main window is not available.");
+            else if (foundAntigravity != 0)
+                _logger.Write("info", "antigravity_window_found", "An Antigravity window was detected.");
+            _antigravityTarget = foundAntigravity;
+            changed = true;
+        }
 
-        _target = found;
-        _logger.Write("info", "codex_window_found", "A Codex Desktop window was detected.");
+        if (!changed) return;
+
+        var foreground = WindowsNative.GetForegroundWindow();
+        if (foreground != 0)
+        {
+            if (foreground == _antigravityTarget) _preferredApp = TargetApp.Antigravity;
+            else if (foreground == _codexTarget) _preferredApp = TargetApp.Codex;
+        }
+
         PublishCurrentState();
     }
 
     private void PublishCurrentState()
     {
         if (_disposed) return;
-        if (_target == 0 || !WindowsNative.IsWindow(_target) || !WindowsNative.IsWindowVisible(_target))
+
+        var codexValid = _codexTarget != 0 && WindowsNative.IsWindow(_codexTarget) && WindowsNative.IsWindowVisible(_codexTarget);
+        var antigravityValid = _antigravityTarget != 0 && WindowsNative.IsWindow(_antigravityTarget) && WindowsNative.IsWindowVisible(_antigravityTarget);
+        if ((_codexTarget != 0 && !codexValid) || (_antigravityTarget != 0 && !antigravityValid))
         {
             DiscoverTarget();
             return;
         }
 
-        if (!WindowsNative.GetWindowRect(_target, out var nativeRect)) return;
-        var bounds = Rectangle.FromLTRB(nativeRect.Left, nativeRect.Top, nativeRect.Right, nativeRect.Bottom);
-        var minimized = WindowsNative.IsIconic(_target);
-        var placement = WindowsNative.WindowPlacement.Create();
-        var maximized = WindowsNative.GetWindowPlacement(_target, ref placement) && placement.ShowCmd == 3;
-        var dpi = WindowsNative.GetDpiForWindow(_target);
-        if (dpi == 0) dpi = 96;
-        CurrentState = new TargetWindowState(_target, bounds, minimized, maximized, dpi);
+        CodexState = codexValid ? ReadWindowState(_codexTarget, TargetApp.Codex) : null;
+        AntigravityState = antigravityValid ? ReadWindowState(_antigravityTarget, TargetApp.Antigravity) : null;
+
+        TargetWindowState? selected = (CodexState, AntigravityState) switch
+        {
+            (null, null) => null,
+            (var c, null) => c,
+            (null, var a) => a,
+            (var c, var a) when c.IsMinimized && !a.IsMinimized => a,
+            (var c, var a) when !c.IsMinimized && a.IsMinimized => c,
+            (var c, var a) => _preferredApp == TargetApp.Antigravity ? a : c
+        };
+
+        CurrentState = selected;
         StateChanged?.Invoke(CurrentState);
+    }
+
+    private static TargetWindowState? ReadWindowState(nint hwnd, TargetApp app)
+    {
+        if (!WindowsNative.GetWindowRect(hwnd, out var nativeRect)) return null;
+        var bounds = Rectangle.FromLTRB(nativeRect.Left, nativeRect.Top, nativeRect.Right, nativeRect.Bottom);
+        var minimized = WindowsNative.IsIconic(hwnd);
+        var placement = WindowsNative.WindowPlacement.Create();
+        var maximized = WindowsNative.GetWindowPlacement(hwnd, ref placement) && placement.ShowCmd == 3;
+        var dpi = WindowsNative.GetDpiForWindow(hwnd);
+        if (dpi == 0) dpi = 96;
+        return new TargetWindowState(hwnd, bounds, minimized, maximized, dpi, app);
     }
 
     private static string? GetWindowPath(nint hwnd)
@@ -152,6 +217,11 @@ public sealed class CodexWindowTracker : IDisposable
         !string.IsNullOrWhiteSpace(path) &&
         Path.GetFileName(path).Equals("ChatGPT.exe", StringComparison.OrdinalIgnoreCase) &&
         path.Contains("\\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAntigravityDesktopPath(string? path) =>
+        !string.IsNullOrWhiteSpace(path) &&
+        Path.GetFileName(path).Equals("Antigravity.exe", StringComparison.OrdinalIgnoreCase) &&
+        path.Contains("\\antigravity", StringComparison.OrdinalIgnoreCase);
 
     private static long GetWindowArea(nint hwnd)
     {

@@ -8,6 +8,7 @@ internal static class WindowsNative
     internal const uint EventObjectShow = 0x8002;
     internal const uint EventObjectHide = 0x8003;
     internal const uint EventObjectLocationChange = 0x800B;
+    internal const uint EventSystemForeground = 0x0003;
     internal const uint EventSystemMinimizeStart = 0x0016;
     internal const uint EventSystemMinimizeEnd = 0x0017;
     internal const uint WineventOutOfContext = 0x0000;
@@ -89,6 +90,9 @@ internal static class WindowsNative
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     internal static extern nint SetWindowLongPtr(nint hwnd, int index, nint value);
+
+    [DllImport("user32.dll")]
+    internal static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
     internal static extern short GetKeyState(int virtualKey);

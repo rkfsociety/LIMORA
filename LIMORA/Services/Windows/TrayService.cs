@@ -48,7 +48,7 @@ public sealed class TrayService : IDisposable
         displayMenu.DropDownItems.Add(_twoRowsItem);
 
         var positionMenu = Item(L("Положение", "Position"), "position");
-        _automaticPositionItem = Item(L("Автоматически", "Automatic"), "radio");
+        _automaticPositionItem = Item(L("Авто к полю ввода", "Auto near input"), "radio");
         _automaticPositionItem.Click += (_, _) =>
         {
             _services.SetAutomaticPosition();
@@ -72,7 +72,7 @@ public sealed class TrayService : IDisposable
             positionMenu.DropDownItems.Add(item);
         }
 
-        _calibrateItem = Item(L("Настроить положение", "Calibrate position"), "calibrate");
+        _calibrateItem = Item(L("Разрешить перемещение", "Allow moving"), "calibrate");
         _calibrateItem.Click += (_, _) => _services.ToggleCalibration();
         var refreshItem = Item(L("Обновить лимиты", "Refresh limits"), "refresh");
         refreshItem.Click += (_, _) => _services.RefreshNow();
@@ -116,7 +116,7 @@ public sealed class TrayService : IDisposable
         {
             _showOverlayItem.Checked = true;
             _twoRowsItem.Checked = true;
-            _automaticPositionItem.Checked = true;
+            _automaticPositionItem.Checked = false;
             _displayItems[DisplayMode.Compact].Checked = true;
         }
 
@@ -130,7 +130,7 @@ public sealed class TrayService : IDisposable
         _icon = new Forms.NotifyIcon
         {
             Icon = new Icon(_iconStream),
-            Text = "LIMORA · Лимиты Codex",
+            Text = "LIMORA · Лимиты Codex и Antigravity",
             ContextMenuStrip = _menu,
             Visible = !preview
         };
@@ -153,7 +153,7 @@ public sealed class TrayService : IDisposable
         _twoRowsItem.Checked = _services.Settings.TwoRows;
         _startWithWindowsItem.Checked = _services.Settings.StartWithWindows;
         _calibrateItem.Checked = _services.IsCalibrating;
-        _calibrateItem.Text = _services.IsCalibrating ? L("Завершить калибровку", "Finish calibration") : L("Настроить положение", "Calibrate position");
+        _calibrateItem.Text = L("Разрешить перемещение", "Allow moving");
         SyncPositionMenuState();
         foreach (var pair in _displayItems) pair.Value.Checked = pair.Key == _services.Settings.DisplayMode;
     }
@@ -162,15 +162,9 @@ public sealed class TrayService : IDisposable
     {
         var settings = _services.Settings;
         _automaticPositionItem.Checked = settings.AutomaticPosition;
-        var anchor = settings.Anchor switch
-        {
-            OverlayAnchor.BottomLeft => OverlayAnchor.BottomLeft,
-            OverlayAnchor.BottomRight => OverlayAnchor.BottomRight,
-            _ => settings.OffsetX < 0 ? OverlayAnchor.BottomLeft : OverlayAnchor.BottomRight
-        };
         foreach (var pair in _anchorItems)
         {
-            pair.Value.Checked = !settings.AutomaticPosition && pair.Key == anchor;
+            pair.Value.Checked = !settings.AutomaticPosition && pair.Key == settings.Anchor;
             pair.Value.Enabled = true;
         }
     }
@@ -184,10 +178,12 @@ public sealed class TrayService : IDisposable
 
     public void ShowLimits(IReadOnlyList<LimitWindow> windows, AppSettings settings)
     {
-        var text = string.Join(" · ", windows.Select(w => $"{w.DisplayName} {w.RemainingPercent}%" +
+        var text = string.Join(" · ", windows.Select(w =>
+            $"{w.DisplayName} {w.RemainingPercent}%" +
             (w.ResetsAt is { } reset ? $" ↻ {OverlayViewModel.FormatResetTime(reset, w.DurationMinutes)}" : "")));
         _icon.Text = text.Length > 127 ? text[..126] + "…" : text;
-        var min = windows.Min(w => w.RemainingPercent);
+        var active = windows.Where(w => !w.IsStale).ToArray();
+        var min = (active.Length > 0 ? active : windows).Min(w => w.RemainingPercent);
         var color = OverlayViewModel.ColorFor(settings, min);
         if (_rendered == (min, color)) return;
         using var image = new Bitmap(32, 32);

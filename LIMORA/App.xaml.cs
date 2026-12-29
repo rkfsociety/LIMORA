@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using LIMORA.Infrastructure;
+using LIMORA.Services.Antigravity;
 using LIMORA.Services.Codex;
 using LIMORA.Services.Settings;
 using LIMORA.Services.Updates;
@@ -84,14 +85,19 @@ public partial class App : System.Windows.Application
         if (executable is null)
             logger.Write("warning", "codex_cli_not_found", "No compatible local Codex CLI executable was found.");
 
+        var agyExecutable = AntigravityExecutableLocator.Find();
+        if (agyExecutable is null)
+            logger.Write("warning", "antigravity_cli_not_found", "No local Antigravity CLI executable (agy) was found.");
+
         var deckExport = new DeckStatusExport(settingsService.DirectoryPath,
             reason => logger.Write("warning", "deck_status_export_failed", reason));
         var provider = new CodexAppServerRateLimitProvider(executable, logger, deckExport);
+        var antigravityProvider = new AntigravityUsageProvider(agyExecutable, logger, AntigravityExecutableLocator.Find);
         var tracker = new CodexWindowTracker(logger);
         var viewModel = new OverlayViewModel(settings);
         var overlay = new OverlayWindow(viewModel);
         var launchedForCodex = e.Args.Contains(CodexSessionArgument, StringComparer.OrdinalIgnoreCase);
-        _services = new AppServices(settingsService, settings, provider, tracker, viewModel, overlay, logger, launchedForCodex);
+        _services = new AppServices(settingsService, settings, provider, tracker, viewModel, overlay, logger, launchedForCodex, antigravityProvider);
         var tray = new TrayService(_services);
         _services.Tray = tray;
 

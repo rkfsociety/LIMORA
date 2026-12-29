@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Windows.Threading;
 using LIMORA.Infrastructure;
 using LIMORA.Models;
+using LIMORA.Services.Antigravity;
 using LIMORA.Services.Codex;
 using LIMORA.Services.Settings;
 using LIMORA.Services.Updates;
@@ -16,6 +17,7 @@ public sealed class AppServices : IDisposable
 {
     private readonly SettingsService _settingsService;
     private readonly CodexAppServerRateLimitProvider _provider;
+    private readonly AntigravityUsageProvider? _antigravityProvider;
     private readonly CodexWindowTracker _tracker;
     private readonly OverlayViewModel _viewModel;
     private readonly OverlayWindow _overlay;
@@ -37,6 +39,11 @@ public sealed class AppServices : IDisposable
     private bool _disposed;
     private bool _refreshing;
     private bool _refreshPending;
+    private bool _refreshingAntigravity;
+    private LimitSnapshot? _codexSnapshot;
+    private LimitSnapshot? _antigravitySnapshot;
+    private bool _codexStale;
+    private bool _antigravityStale;
     private bool _updating;
     private bool _editing;
     private readonly UsageHistory _history;
@@ -47,11 +54,13 @@ public sealed class AppServices : IDisposable
 
     public AppServices(SettingsService settingsService, AppSettings settings,
         CodexAppServerRateLimitProvider provider, CodexWindowTracker tracker,
-        OverlayViewModel viewModel, OverlayWindow overlay, LocalLogger logger, bool exitWhenCodexCloses)
+        OverlayViewModel viewModel, OverlayWindow overlay, LocalLogger logger, bool exitWhenCodexCloses,
+        AntigravityUsageProvider? antigravityProvider = null)
     {
         _settingsService = settingsService;
         Settings = settings;
         _provider = provider;
+        _antigravityProvider = antigravityProvider;
         _tracker = tracker;
         _viewModel = viewModel;
         _overlay = overlay;
@@ -79,7 +88,7 @@ public sealed class AppServices : IDisposable
         _composerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
         _composerTimer.Tick += (_, _) =>
         {
-            if (IsTargetVisible && !IsCalibrating && !_editing && (Settings.ShowOverlay || _viewModel.Expanded))
+            if (Settings.AutomaticPosition && IsTargetVisible && !IsCalibrating && !_editing && (Settings.ShowOverlay || _viewModel.Expanded))
                 _ = SearchForComposerAsync(_latestState!, _positionRevision);
         };
         if (exitWhenCodexCloses)
@@ -92,8 +101,10 @@ public sealed class AppServices : IDisposable
             };
         }
 
-        _provider.SnapshotChanged += OnSnapshotChanged;
+        _provider.SnapshotChanged += OnCodexSnapshotChanged;
         _provider.UpdatedNotification += OnRateLimitNotification;
+        if (_antigravityProvider is not null)
+            _antigravityProvider.SnapshotChanged += OnAntigravitySnapshotChanged;
         _tracker.StateChanged += OnWindowStateChanged;
         _overlay.SourceInitialized += (_, _) =>
         {
@@ -103,7 +114,9 @@ public sealed class AppServices : IDisposable
                 _updates.Start();
                 _ = CheckForUpdatesAsync(automatic: true);
             }
-            _tracker.SetClickThrough(enabled: true);
+            IsCalibrating = Settings.AllowMove;
+            _viewModel.IsCalibrating = Settings.AllowMove;
+            _tracker.SetClickThrough(enabled: !Settings.AllowMove);
         };
         _refreshTimer.Start();
         _countdownTimer.Start();
@@ -112,6 +125,8 @@ public sealed class AppServices : IDisposable
     public AppSettings Settings { get; private set; }
     public TrayService? Tray { get; set; }
     private bool IsTargetAvailable => _latestState is { } state && WindowsNative.IsWindow(state.Handle) && WindowsNative.IsWindowVisible(state.Handle);
+    private bool IsCodexAvailable => _tracker.CodexState is { } state && WindowsNative.IsWindow(state.Handle) && WindowsNative.IsWindowVisible(state.Handle);
+    private bool IsCodexVisible => _tracker.CodexState is { IsMinimized: false } state && WindowsNative.IsWindow(state.Handle) && WindowsNative.IsWindowVisible(state.Handle);
     public bool IsTargetVisible => _latestState is { IsMinimized: false } && WindowsNative.IsWindow(_latestState.Handle);
     public bool IsCalibrating { get; private set; }
 
@@ -120,18 +135,32 @@ public sealed class AppServices : IDisposable
         if (_disposed) return;
         if (state is null) _codexExitTimer?.Start();
         else _codexExitTimer?.Stop();
+
+        var codexAvailable = IsCodexAvailable;
+        var codexVisible = IsCodexVisible;
+        _provider.SetDeckWindowVisible(codexVisible);
+        if (!codexAvailable && _codexSnapshot is not null)
+        {
+            _codexSnapshot = null;
+            _codexStale = false;
+            _ = _provider.SuspendAsync();
+        }
+
         if (state is null)
         {
             _latestState = state;
-            _provider.SetDeckWindowVisible(false);
             _composerTimer.Stop();
             _composerRelative = null;
             _lastWindow = 0;
             _overlay.SetShortcut(false);
+            _codexSnapshot = null;
+            _codexStale = false;
+            _antigravitySnapshot = null;
+            _antigravityStale = false;
             if (_viewModel.Snapshot is not null) _viewModel.SetSnapshot(null);
             _viewModel.SetCodexOnline(false);
             _viewModel.Clear();
-            Tray?.SetStatus("Codex недоступен");
+            Tray?.SetStatus("Codex / Antigravity недоступны");
             _overlay.Hide();
             _ = _provider.SuspendAsync();
             return;
@@ -141,7 +170,6 @@ public sealed class AppServices : IDisposable
         {
             var newlyAvailable = _latestState is null || _latestState.Handle != state.Handle;
             _latestState = state;
-            _provider.SetDeckWindowVisible(false);
             _composerTimer.Stop();
             _overlay.SetShortcut(false);
             _overlay.Hide();
@@ -154,7 +182,6 @@ public sealed class AppServices : IDisposable
         var becameVisible = _latestState is null || _latestState.IsMinimized || _latestState.Handle != state.Handle;
         var geometryChanged = _lastWindow != state.Handle || _lastWindowSize != state.Bounds.Size || _lastDpi != state.Dpi;
         _latestState = state;
-        _provider.SetDeckWindowVisible(true);
         _viewModel.SetCodexOnline(true);
         if (becameVisible)
         {
@@ -162,8 +189,9 @@ public sealed class AppServices : IDisposable
             if (_viewModel.Snapshot is null) Tray?.SetStatus("LIMORA · Загрузка лимитов");
             else RefreshTray();
         }
-        var profile = OverlayPositionCalculator.ProfileKey(
+        var rawProfile = OverlayPositionCalculator.ProfileKey(
             System.Windows.Forms.Screen.FromRectangle(state.Bounds).DeviceName, state.Bounds.Size, state.Dpi);
+        var profile = state.App == TargetApp.Antigravity ? $"antigravity:{rawProfile}" : rawProfile;
         if (_profile != profile)
         {
             _profile = profile;
@@ -191,9 +219,17 @@ public sealed class AppServices : IDisposable
 
         if (geometryChanged || becameVisible)
         {
-            _composerTimer.Interval = TimeSpan.FromSeconds(2);
-            _composerTimer.Start();
-            _ = SearchForComposerAsync(state, _positionRevision);
+            if (Settings.AutomaticPosition)
+            {
+                _composerTimer.Interval = TimeSpan.FromSeconds(2);
+                _composerTimer.Start();
+                _ = SearchForComposerAsync(state, _positionRevision);
+            }
+            else
+            {
+                _composerTimer.Stop();
+                _composerRelative = null;
+            }
         }
         if (becameVisible)
         {
@@ -234,26 +270,25 @@ public sealed class AppServices : IDisposable
             Settings.OffsetX = 0;
             Settings.OffsetY = 0;
         }
-        if (_composerRelative is null)
-        {
-            _composerRetries = 0;
-            _positionRevision++;
-        }
+        _composerTimer.Stop();
+        _composerRelative = null;
+        _composerRetries = 0;
+        _positionRevision++;
         Settings.Anchor = anchor;
         Settings.AutomaticPosition = false;
         RememberPosition();
         SaveSettings();
         if (_latestState is { IsMinimized: false } state)
-        {
-            Position(state, GetComposerBounds(state));
-            if (_composerRelative is null)
-                _ = SearchForComposerAsync(state, _positionRevision);
-        }
+            Position(state, null);
     }
 
     public void SetAutomaticPosition()
     {
         Settings.AutomaticPosition = true;
+        Settings.AllowMove = false;
+        IsCalibrating = false;
+        _viewModel.IsCalibrating = false;
+        _tracker.SetClickThrough(enabled: true);
         _composerRelative = null;
         _composerRetries = 0;
         _positionRevision++;
@@ -261,6 +296,8 @@ public sealed class AppServices : IDisposable
         if (_latestState is { IsMinimized: false } state)
         {
             Position(state, null);
+            _composerTimer.Interval = TimeSpan.FromSeconds(2);
+            _composerTimer.Start();
             _ = SearchForComposerAsync(state, _positionRevision);
         }
     }
@@ -311,7 +348,7 @@ public sealed class AppServices : IDisposable
     {
         var installed = string.Equals(Environment.ProcessPath, Path.Combine(_settingsService.DirectoryPath, "LIMORA.exe"),
             StringComparison.OrdinalIgnoreCase);
-        if (_updating || _disposed || (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating || !installed))) return;
+        if (_updating || _disposed || (automatic && (!Settings.AutoUpdate || _editing || !installed))) return;
         _updating = true;
         try
         {
@@ -323,7 +360,7 @@ public sealed class AppServices : IDisposable
             }
             var update = await _updateService.FindAvailableUpdateAsync();
             if (_disposed) return;
-            if (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating))
+            if (automatic && (!Settings.AutoUpdate || _editing))
             {
                 File.Delete(marker);
                 return;
@@ -363,7 +400,7 @@ public sealed class AppServices : IDisposable
             Tray?.ShowBalloonTip("Обновление LIMORA", "Загрузка и проверка обновления. После проверки LIMORA перезапустится.");
             var stagedPath = await _updateService.DownloadAndStageAsync(update, executablePath);
             _logger.Write("info", "update_download_verified", $"Verified LIMORA {update.Version.ToString(3)}.");
-            if (_disposed || (automatic && (!Settings.AutoUpdate || _editing || IsCalibrating)))
+            if (_disposed || (automatic && (!Settings.AutoUpdate || _editing)))
             {
                 // Keep the download for revalidation after the dialog or calibration ends.
                 if (!Settings.AutoUpdate) File.Delete(stagedPath);
@@ -401,32 +438,30 @@ public sealed class AppServices : IDisposable
         finally { _updating = false; }
     }
 
-    public void BeginCalibration()
+    public void SetAllowMove(bool enabled)
     {
-        if (!IsTargetVisible) return;
-        IsCalibrating = true;
-        _viewModel.IsCalibrating = true;
-        _tracker.SetClickThrough(enabled: false);
-        _overlay.SetCalibration(true);
-        _overlay.Show();
-        Position(_latestState!, GetComposerBounds(_latestState!));
+        Settings.AllowMove = enabled;
+        IsCalibrating = enabled;
+        _viewModel.IsCalibrating = enabled;
+        _tracker.SetClickThrough(enabled: !enabled);
+        SaveSettings();
+        if (enabled && IsTargetVisible)
+        {
+            _overlay.Show();
+            Position(_latestState!, GetComposerBounds(_latestState!));
+        }
+        else if (!enabled)
+        {
+            _ = CheckForUpdatesAsync(automatic: true);
+            if (!Settings.ShowOverlay) _overlay.Hide();
+        }
     }
 
-    public void ToggleCalibration()
-    {
-        if (IsCalibrating) EndCalibration();
-        else BeginCalibration();
-    }
+    public void BeginCalibration() => SetAllowMove(true);
 
-    public void EndCalibration()
-    {
-        IsCalibrating = false;
-        _ = CheckForUpdatesAsync(automatic: true);
-        _viewModel.IsCalibrating = false;
-        _overlay.SetCalibration(false);
-        _tracker.SetClickThrough(enabled: true);
-        if (!Settings.ShowOverlay) _overlay.Hide();
-    }
+    public void ToggleCalibration() => SetAllowMove(!Settings.AllowMove);
+
+    public void EndCalibration() => SetAllowMove(false);
 
     public void SaveCalibration(double screenLeft, double screenTop)
     {
@@ -434,23 +469,24 @@ public sealed class AppServices : IDisposable
         var scale = state.Dpi / 96d;
         var width = _overlay.ActualWidth * scale;
         var height = _overlay.ActualHeight * scale;
-        var composer = GetComposerBounds(state);
-        var placementReference = composer ?? state.Bounds;
-        Settings.Anchor = screenLeft + width / 2 < placementReference.Left + placementReference.Width / 2
+        Settings.Anchor = screenLeft + width / 2 < state.Bounds.Left + state.Bounds.Width / 2
             ? OverlayAnchor.BottomLeft
             : OverlayAnchor.BottomRight;
+        // Always save dragged position relative to the window bounds, never the composer.
         var anchor = OverlayPositionCalculator.CalculateAnchorPosition(
             state.Bounds,
             new System.Drawing.Size((int)Math.Ceiling(width), (int)Math.Ceiling(height)),
             Settings.Anchor,
-            composer);
+            composer: null);
         Settings.OffsetX = (screenLeft - anchor.X) / scale;
         Settings.OffsetY = (screenTop - anchor.Y) / scale;
         Settings.AutomaticPosition = false;
+        _composerTimer.Stop();
+        _composerRelative = null;
+        _positionRevision++;
         RememberPosition();
         SaveSettings();
-        EndCalibration();
-        _logger.Write("info", "position_calibrated", "Overlay offsets were saved relative to the Codex window.");
+        _logger.Write("info", "position_calibrated", "Overlay offsets were saved relative to the window.");
     }
 
     public void ShowSettings()
@@ -484,6 +520,9 @@ public sealed class AppServices : IDisposable
     private void ApplySettings(AppSettings settings)
     {
         Settings = settings;
+        IsCalibrating = Settings.AllowMove;
+        _viewModel.IsCalibrating = Settings.AllowMove;
+        _tracker.SetClickThrough(enabled: !Settings.AllowMove);
         RememberPosition();
         SaveSettings();
         ConfigureShortcut();
@@ -492,13 +531,20 @@ public sealed class AppServices : IDisposable
         _viewModel.UpdateSettings(Settings);
         _refreshTimer.Interval = TimeSpan.FromSeconds(Settings.RefreshIntervalSeconds);
         _positionRevision++;
+        if (!Settings.AutomaticPosition)
+        {
+            _composerTimer.Stop();
+            _composerRelative = null;
+        }
         if (_latestState is { IsMinimized: false } state)
         {
-            if (Settings.ShowOverlay) _overlay.Show(); else _overlay.Hide();
+            if (Settings.ShowOverlay || Settings.AllowMove) _overlay.Show(); else _overlay.Hide();
             Position(state, GetComposerBounds(state));
-            if (_composerRelative is null)
+            if (Settings.AutomaticPosition && _composerRelative is null)
             {
                 _composerRetries = 0;
+                _composerTimer.Interval = TimeSpan.FromSeconds(2);
+                _composerTimer.Start();
                 _ = SearchForComposerAsync(state, _positionRevision);
             }
         }
@@ -517,34 +563,96 @@ public sealed class AppServices : IDisposable
         }
     }
 
-    private void OnSnapshotChanged(LimitSnapshot? snapshot) => System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+    private void OnCodexSnapshotChanged(LimitSnapshot? snapshot) => System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
     {
         if (_disposed) return;
 
-        // RPC responses can arrive after a short-lived window event reports Codex недоступен.
+        // RPC responses can arrive after a short-lived window event reports Codex unavailable.
         // Reconcile with the tracker's current state before publishing the snapshot.
+        var codexOnline = IsCodexAvailable;
+        if (!codexOnline)
+        {
+            _codexSnapshot = null;
+            _codexStale = false;
+        }
+        else if (snapshot is not null)
+        {
+            _codexSnapshot = snapshot;
+            _codexStale = false;
+        }
+        else if (_codexSnapshot is not null)
+        {
+            _codexStale = true;
+        }
+
+        PublishCombinedSnapshot(freshSnapshot: codexOnline ? snapshot : null);
+    });
+
+    private void OnAntigravitySnapshotChanged(LimitSnapshot? snapshot) => System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+    {
+        if (_disposed) return;
+
         var currentState = _tracker.CurrentState;
-        var codexOnline = currentState is not null &&
-                          WindowsNative.IsWindow(currentState.Handle) &&
-                          WindowsNative.IsWindowVisible(currentState.Handle);
+        var online = currentState is not null &&
+                     WindowsNative.IsWindow(currentState.Handle) &&
+                     WindowsNative.IsWindowVisible(currentState.Handle);
+        if (!online)
+        {
+            _antigravitySnapshot = null;
+            _antigravityStale = false;
+        }
+        else if (snapshot is not null)
+        {
+            _antigravitySnapshot = snapshot;
+            _antigravityStale = false;
+        }
+        else if (_antigravitySnapshot is not null)
+        {
+            _antigravityStale = true;
+        }
+
+        PublishCombinedSnapshot(freshSnapshot: online ? snapshot : null);
+    });
+
+    private static LimitSnapshot? MarkStale(LimitSnapshot? snapshot, bool stale) =>
+        snapshot is null || !stale ? snapshot : snapshot with
+        {
+            Windows = snapshot.Windows.Select(w => w with { IsStale = true }).ToArray(),
+            Available = snapshot.Available.Select(w => w with { IsStale = true }).ToArray()
+        };
+
+    private void PublishCombinedSnapshot(LimitSnapshot? freshSnapshot)
+    {
+        var currentState = _tracker.CurrentState;
+        var online = currentState is not null &&
+                     WindowsNative.IsWindow(currentState.Handle) &&
+                     WindowsNative.IsWindowVisible(currentState.Handle);
         _latestState = currentState;
-        _viewModel.SetCodexOnline(codexOnline);
-        if (codexOnline)
+        _viewModel.SetCodexOnline(online);
+
+        var combined = LimitSnapshot.Combine(
+            MarkStale(_codexSnapshot, _codexStale),
+            MarkStale(_antigravitySnapshot, _antigravityStale));
+
+        if (online)
         {
             _refreshTimer.Stop();
-            _refreshTimer.Interval = UsageHistory.NextRefresh(Settings, snapshot, _viewModel.Snapshot);
+            _refreshTimer.Interval = UsageHistory.NextRefresh(Settings, combined, _viewModel.Snapshot);
             _refreshTimer.Start();
-            if (snapshot is not null && currentState is { IsMinimized: false })
+            if (freshSnapshot is not null && currentState is { IsMinimized: false })
             {
-                var alerts = _history.Record(snapshot, Settings);
+                var alerts = _history.Record(freshSnapshot, Settings);
                 _viewModel.Risks = _history.Risks;
                 if (alerts.Count != 0) Tray?.ShowBalloonTip("LIMORA", string.Join(Environment.NewLine, alerts));
-                _historyWindow?.Reload(snapshot);
+                _historyWindow?.Reload(combined ?? freshSnapshot);
             }
-            _viewModel.SetSnapshot(snapshot);
+            if (combined is not null && combined.Windows.Count > 0 && combined.Windows.All(w => w.IsStale))
+                _viewModel.SetSnapshot(null);
+            else
+                _viewModel.SetSnapshot(combined);
         }
         RefreshTray();
-        if (!codexOnline || currentState!.IsMinimized)
+        if (!online || currentState!.IsMinimized)
         {
             _overlay.Hide();
             return;
@@ -553,11 +661,11 @@ public sealed class AppServices : IDisposable
         if (!_editing && (Settings.ShowOverlay || IsCalibrating || _viewModel.Expanded)) _overlay.Show();
         else _overlay.Hide();
         Position(currentState!, GetComposerBounds(currentState!));
-    });
+    }
 
     private void RefreshTray()
     {
-        if (!IsTargetAvailable) Tray?.SetStatus("Codex недоступен");
+        if (!IsTargetAvailable) Tray?.SetStatus("Codex / Antigravity недоступны");
         else if (_viewModel.Snapshot is not { } snapshot) Tray?.SetStatus("LIMORA · Лимиты недоступны");
         else if (_viewModel.Stale) Tray?.SetStatus($"LIMORA · Данные устарели · {snapshot.UpdatedAt.ToLocalTime():dd.MM HH:mm}");
         else Tray?.ShowLimits(Settings.SelectWindows(snapshot), Settings);
@@ -572,6 +680,15 @@ public sealed class AppServices : IDisposable
     private async Task RefreshAsync()
     {
         if (!IsTargetAvailable || _disposed) return;
+
+        var codexTask = RefreshCodexAsync();
+        var antigravityTask = RefreshAntigravityAsync();
+        await Task.WhenAll(codexTask, antigravityTask);
+    }
+
+    private async Task RefreshCodexAsync()
+    {
+        if (!IsCodexAvailable || _disposed) return;
         if (_refreshing)
         {
             _refreshPending = true;
@@ -587,9 +704,17 @@ public sealed class AppServices : IDisposable
         }
     }
 
+    private async Task RefreshAntigravityAsync()
+    {
+        if (_antigravityProvider is null || !IsTargetAvailable || _disposed || _refreshingAntigravity) return;
+        _refreshingAntigravity = true;
+        try { await _antigravityProvider.RefreshAsync(); }
+        finally { _refreshingAntigravity = false; }
+    }
+
     private async Task SearchForComposerAsync(TargetWindowState state, long revision)
     {
-        if (_searchingComposer || !IsTargetVisible) return;
+        if (!Settings.AutomaticPosition || _searchingComposer || !IsTargetVisible) return;
         _searchingComposer = true;
         Rectangle? bounds;
         try
@@ -622,7 +747,7 @@ public sealed class AppServices : IDisposable
 
     private Rectangle? GetComposerBounds(TargetWindowState state)
     {
-        if (_composerRelative is not { } relative) return null;
+        if (!Settings.AutomaticPosition || _composerRelative is not { } relative) return null;
         return new Rectangle(state.Bounds.Left + relative.Left, state.Bounds.Top + relative.Top, relative.Width, relative.Height);
     }
 
@@ -646,11 +771,14 @@ public sealed class AppServices : IDisposable
         _countdownTimer.Stop();
         _composerTimer.Stop();
         _codexExitTimer?.Stop();
-        _provider.SnapshotChanged -= OnSnapshotChanged;
+        _provider.SnapshotChanged -= OnCodexSnapshotChanged;
         _provider.UpdatedNotification -= OnRateLimitNotification;
+        if (_antigravityProvider is not null)
+            _antigravityProvider.SnapshotChanged -= OnAntigravitySnapshotChanged;
         _tracker.StateChanged -= OnWindowStateChanged;
         Tray?.Dispose();
         _updateService.Dispose();
+        _antigravityProvider?.Dispose();
         _provider.Dispose();
         _tracker.Dispose();
     }

@@ -56,9 +56,12 @@ public partial class SettingsWindow : Window
         foreach (var key in settings.LimitOrder.Concat(sample.Available.Select(w => w.Key)).Distinct())
         {
             var window = sample.Available.FirstOrDefault(w => w.Key == key);
+            var label = window is null
+                ? $"{key} (недоступен)"
+                : $"{(window.Source == LimitSource.Antigravity ? "Antigravity" : "Codex")} · {window.DisplayName}";
             var box = new CheckBox
             {
-                Content = window?.DisplayName ?? $"{key} (недоступен)",
+                Content = label,
                 IsChecked = settings.LimitOrder.Count == 0 ? sample.Windows.Any(w => w.Key == key) : settings.LimitOrder.Contains(key),
                 ToolTip = key
             };
@@ -69,10 +72,9 @@ public partial class SettingsWindow : Window
         DisplayModeBox.ItemsSource = Enum.GetValues<DisplayMode>().Select(value => new { Value = value, Title = value.Title() });
         DisplayModeBox.SelectedValue = _settings.DisplayMode;
         AutomaticPositionRadio.IsChecked = _settings.AutomaticPosition;
-        LeftPositionRadio.IsChecked = !_settings.AutomaticPosition &&
-                                      (_settings.Anchor == OverlayAnchor.BottomLeft ||
-                                       _settings.Anchor == OverlayAnchor.BottomCenter && _settings.OffsetX < 0);
-        RightPositionRadio.IsChecked = !_settings.AutomaticPosition && LeftPositionRadio.IsChecked != true;
+        AllowMoveBox.IsChecked = _settings.AllowMove;
+        LeftPositionRadio.IsChecked = !_settings.AutomaticPosition && _settings.Anchor == OverlayAnchor.BottomLeft;
+        RightPositionRadio.IsChecked = !_settings.AutomaticPosition && _settings.Anchor == OverlayAnchor.BottomRight;
         ShowOverlayBox.IsChecked = _settings.ShowOverlay;
         ShowResetTimeBox.IsChecked = _settings.ShowResetTime;
         TwoRowsBox.IsChecked = _settings.TwoRows;
@@ -86,6 +88,7 @@ public partial class SettingsWindow : Window
         AutomaticPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(false);
         LeftPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(true);
         RightPositionRadio.Checked += (_, _) => SetManualFieldsEnabled(true);
+        AutomaticPositionRadio.Unchecked += (_, _) => SetManualFieldsEnabled(true);
         SetManualFieldsEnabled(!_settings.AutomaticPosition);
         GeneralButton.IsEnabled = false;
         AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdatePreview()));
@@ -104,7 +107,7 @@ public partial class SettingsWindow : Window
     private string State() => string.Join("|", new object?[] {
         DisplayModeBox.SelectedValue, FormatBox.SelectedValue, OverlayFontSizeSlider.Value,
         ShowOverlayBox.IsChecked, TwoRowsBox.IsChecked, ShowResetTimeBox.IsChecked,
-        AutomaticPositionRadio.IsChecked, LeftPositionRadio.IsChecked, RightPositionRadio.IsChecked,
+        AutomaticPositionRadio.IsChecked, AllowMoveBox.IsChecked, LeftPositionRadio.IsChecked, RightPositionRadio.IsChecked,
         OffsetXBox.Text, OffsetYBox.Text, RefreshIntervalBox.Text, WarningThresholdBox.Text, CriticalThresholdBox.Text,
         StartWithWindowsBox.IsChecked, AdaptiveBox.IsChecked, AlertsBox.IsChecked, ShortcutBox.IsChecked,
         UpdatesBox.IsChecked, DefaultLimitsBox.IsChecked, NormalBox.Text, WarningBox.Text, CriticalBox.Text,
@@ -119,16 +122,17 @@ public partial class SettingsWindow : Window
             ["Основные"] = "General", ["Оформление и лимиты"] = "Appearance and limits",
             ["Предпросмотр оверлея"] = "Overlay preview", ["▣  Отображение"] = "▣  Display",
             ["Режим"] = "Mode", ["Размер текста (DIP)"] = "Text size (DIP)",
-            ["Показывать оверлей рядом с Codex"] = "Show overlay near Codex",
+            ["Показывать оверлей рядом с Codex / Antigravity"] = "Show overlay near Codex / Antigravity",
             ["Лимиты в две строки"] = "Limits in two rows",
             ["Время сброса при низком остатке и в подробном режиме"] = "Reset time for low balances and in detailed mode",
-            ["⌖  Положение у поля ввода"] = "⌖  Position near input",
-            ["Авто"] = "Auto", ["Слева"] = "Left", ["Справа"] = "Right", ["Смещение (DIP)"] = "Offset (DIP)",
-            ["Калибровка в меню трея сохраняется для каждого монитора и размера окна."] = "Tray calibration is saved per monitor and window size.",
+            ["⌖  Положение окна"] = "⌖  Window position",
+            ["Разрешить перемещение мышью (позиция сохраняется)"] = "Allow dragging with mouse (position is saved)",
+            ["Авто к полю ввода"] = "Auto near input", ["Слева"] = "Left", ["Справа"] = "Right", ["Смещение (DIP)"] = "Offset (DIP)",
+            ["При включённом перемещении перетащите панель мышью — новое место сохранится автоматически для каждого окна, монитора и размера."] = "When moving is enabled, drag the panel with the mouse; its position is saved automatically per app, monitor, and window size.",
             ["◇  Лимиты"] = "◇  Limits", ["Опрос лимитов (30–300 с)"] = "Limit polling (30–300 s)",
             ["Предупреждение (%)"] = "Warning (%)", ["Критический порог (%)"] = "Critical threshold (%)",
             ["▷  Запуск и фоновые задачи"] = "▷  Startup and background tasks",
-            ["Отслеживать Codex при входе в Windows"] = "Track Codex at Windows sign-in",
+            ["Отслеживать Codex и Antigravity при входе в Windows"] = "Track Codex and Antigravity at Windows sign-in",
             ["Учитывать активность и сбросы при опросе"] = "Adjust polling for activity and resets",
             ["Уведомлять о расходе и восстановлении лимитов"] = "Notify about usage and recovery",
             ["Ctrl + Alt + L — подробности на 8 секунд"] = "Ctrl + Alt + L — details for 8 seconds",
@@ -237,6 +241,7 @@ public partial class SettingsWindow : Window
             OffsetYBox.Text = "0";
             _manualOffsetsInitialized = true;
         }
+        AllowMoveBox.IsEnabled = enabled;
         OffsetXBox.IsEnabled = enabled;
         OffsetYBox.IsEnabled = enabled;
     }
@@ -292,8 +297,9 @@ public partial class SettingsWindow : Window
         _settings.DetailShortcut = ShortcutBox.IsChecked == true;
         _settings.AdaptiveRefresh = AdaptiveBox.IsChecked == true;
         _settings.AutomaticPosition = AutomaticPositionRadio.IsChecked == true;
+        _settings.AllowMove = !_settings.AutomaticPosition && AllowMoveBox.IsChecked == true;
         if (LeftPositionRadio.IsChecked == true) _settings.Anchor = OverlayAnchor.BottomLeft;
-        if (RightPositionRadio.IsChecked == true) _settings.Anchor = OverlayAnchor.BottomRight;
+        else if (RightPositionRadio.IsChecked == true) _settings.Anchor = OverlayAnchor.BottomRight;
         _settings.ShowOverlay = ShowOverlayBox.IsChecked == true;
         _settings.OffsetX = offsetX;
         _settings.OffsetY = offsetY;

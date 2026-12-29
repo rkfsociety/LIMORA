@@ -1,9 +1,14 @@
 namespace LIMORA.Models;
 
+public enum LimitSource { Codex, Antigravity }
+public enum TargetApp { Codex, Antigravity }
+
 public sealed record LimitWindow(string Label, int RemainingPercent, DateTimeOffset? ResetsAt, long? DurationMinutes)
 {
     public string Key { get; init; } = Label;
     public string Name { get; init; } = Label;
+    public LimitSource Source { get; init; } = LimitSource.Codex;
+    public bool IsStale { get; init; }
     public string DisplayName => LocalizeName(Name);
 
     // History and older snapshots store the original duration suffix.
@@ -29,6 +34,26 @@ public sealed record LimitSnapshot(
     DateTimeOffset UpdatedAt)
 {
     public IReadOnlyList<LimitWindow> Available { get; init; } = Windows;
+
+    public static LimitSnapshot? Combine(LimitSnapshot? codex, LimitSnapshot? antigravity)
+    {
+        if (codex is null) return antigravity;
+        if (antigravity is null) return codex;
+        var windows = codex.Windows.Concat(antigravity.Windows).ToArray();
+        var available = codex.Available.Concat(antigravity.Available).DistinctBy(w => w.Key).ToArray();
+        return codex with
+        {
+            Windows = windows,
+            Available = available,
+            UpdatedAt = codex.UpdatedAt >= antigravity.UpdatedAt ? codex.UpdatedAt : antigravity.UpdatedAt
+        };
+    }
 }
 
-public sealed record TargetWindowState(nint Handle, System.Drawing.Rectangle Bounds, bool IsMinimized, bool IsMaximized, uint Dpi);
+public sealed record TargetWindowState(
+    nint Handle,
+    System.Drawing.Rectangle Bounds,
+    bool IsMinimized,
+    bool IsMaximized,
+    uint Dpi,
+    TargetApp App = TargetApp.Codex);

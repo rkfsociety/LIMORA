@@ -3,6 +3,7 @@ using System.Text.Json;
 using LIMORA.Infrastructure;
 using LIMORA.Models;
 using LIMORA.Services;
+using LIMORA.Services.Antigravity;
 using LIMORA.Services.Codex;
 using LIMORA.Services.Settings;
 using LIMORA.Services.Updates;
@@ -16,6 +17,10 @@ var tests = new (string Name, Action Run)[]
     ("usedPercent 100 means 0% remaining", () => Equal(0, RateLimitParser.GetRemainingPercent(100))),
     ("parses primary and secondary buckets", ParsesPrimaryAndSecondary),
     ("finds windows across additional limit IDs", ParsesMultipleLimitIds),
+    ("parses Antigravity agy usage JSON across groups and buckets", ParsesAntigravityUsage),
+    ("handles invalid or non-success Antigravity usage responses", HandlesInvalidAntigravityUsage),
+    ("missing Antigravity CLI reports unavailable", MissingAntigravityCliReportsUnavailable),
+    ("combines Codex and Antigravity limits with source icons and divider", CombinesCodexAndAntigravityWithIcons),
     ("Deck export uses exact ordinary Codex windows only", DeckWindows),
     ("Deck export invalidates stale polls on failure or stop", DeckLifecycle),
     ("Deck export stays unavailable while Codex is minimized", DeckMinimizedWindow),
@@ -38,6 +43,7 @@ var tests = new (string Name, Action Run)[]
         True(UpdateService.IsNewerInstallation(new Version(1, 1, 9, 0), new Version(0, 0)), "First installation");
     }),
     ("round-trips settings", RoundTripsSettings),
+    ("defaults to manual position without composer tracking and persists AllowMove", ManualPositionAndAllowMoveDefaults),
     ("applies overlay font size settings", AppliesOverlayFontSizeSettings),
     ("renders per-limit colors, details and stale recovery", IndicatorStates),
     ("shows reset times for warning and critical limits in every mode", LowBalanceResetTimes),
@@ -304,6 +310,142 @@ static void DeckMissingCli()
     finally { dir.Delete(recursive: true); }
 }
 
+static void ParsesAntigravityUsage()
+{
+    const string json = """
+        {
+          "conversation_id": "",
+          "status": "SUCCESS",
+          "duration_seconds": 0,
+          "num_turns": 0,
+          "command": {
+            "name": "usage",
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "buckets": [
+                    {
+                      "id": "gemini-5h",
+                      "window": "5h",
+                      "remaining_fraction": 0.434,
+                      "reset_time": "2026-12-29T18:00:00Z"
+                    },
+                    {
+                      "id": "gemini-weekly",
+                      "window": "weekly",
+                      "remaining_fraction": 1.0,
+                      "reset_time": "1970-01-01T00:00:00Z"
+                    }
+                  ]
+                },
+                {
+                  "name": "Claude and GPT models",
+                  "buckets": [
+                    {
+                      "id": "claude-5h",
+                      "window": "5h",
+                      "remaining_fraction": 0.78,
+                      "reset_time": "2026-12-29T20:00:00Z"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """;
+
+    var snapshot = AntigravityUsageParser.Parse(json, new DateTimeOffset(2026, 12, 29, 15, 0, 0, TimeSpan.Zero))!;
+    Equal(3, snapshot.Windows.Count);
+    True(snapshot.Windows.All(w => w.Source == LimitSource.Antigravity), "All windows marked as Antigravity");
+    Equal("antigravity/gemini-5h/300", snapshot.Windows[0].Key);
+    Equal("Gemini · 5 ч", snapshot.Windows[0].DisplayName);
+    Equal(43, snapshot.Windows[0].RemainingPercent);
+    Equal(300L, snapshot.Windows[0].DurationMinutes);
+    Equal(new DateTimeOffset(2026, 12, 29, 18, 0, 0, TimeSpan.Zero), snapshot.Windows[0].ResetsAt);
+
+    Equal("antigravity/gemini-weekly/10080", snapshot.Windows[1].Key);
+    Equal("Gemini · Неделя", snapshot.Windows[1].DisplayName);
+    Equal(100, snapshot.Windows[1].RemainingPercent);
+    Equal(10_080L, snapshot.Windows[1].DurationMinutes);
+    True(snapshot.Windows[1].ResetsAt is null, "Sentinel 1970 reset timestamp must be ignored");
+
+    Equal("antigravity/claude-5h/300", snapshot.Windows[2].Key);
+    Equal("Claude/GPT · 5 ч", snapshot.Windows[2].DisplayName);
+    Equal(78, snapshot.Windows[2].RemainingPercent);
+}
+
+static void HandlesInvalidAntigravityUsage()
+{
+    True(AntigravityUsageParser.Parse("{not json") is null, "Malformed JSON");
+    True(AntigravityUsageParser.Parse("""{"status":"ERROR","command":{"name":"usage","data":{"groups":[]}}}""") is null, "Error status");
+    True(AntigravityUsageParser.Parse("""{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}""") is null, "Empty groups");
+    True(AntigravityUsageParser.Parse("""{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Empty","buckets":[{"id":"bad"}]}]}}}""") is null, "Missing remaining fraction");
+}
+
+static void MissingAntigravityCliReportsUnavailable()
+{
+    using var provider = new AntigravityUsageProvider(null, new LocalLogger(), locator: () => null);
+    var called = false;
+    LimitSnapshot? received = new([], null, null, null, null, null, DateTimeOffset.UtcNow);
+    provider.SnapshotChanged += s =>
+    {
+        called = true;
+        received = s;
+    };
+    provider.RefreshAsync().GetAwaiter().GetResult();
+    True(called, "Provider should notify when CLI is missing");
+    True(received is null, "Missing CLI yields null snapshot");
+    True(!provider.HasCurrentSnapshot, "HasCurrentSnapshot stays false");
+}
+
+static void CombinesCodexAndAntigravityWithIcons()
+{
+    var now = DateTimeOffset.UtcNow;
+    var codex = new LimitSnapshot(
+        [
+            new("5h", 82, now.AddHours(2), 300) { Key = "codex/primary/300", Source = LimitSource.Codex },
+            new("Week", 41, now.AddDays(3), 10_080) { Key = "codex/secondary/10080", Source = LimitSource.Codex }
+        ], "plus", true, false, null, null, now);
+    var antigravity = new LimitSnapshot(
+        [
+            new("5h", 43, now.AddHours(1), 300) { Key = "antigravity/gemini-5h/300", Name = "Gemini · 5h", Source = LimitSource.Antigravity },
+            new("Week", 70, now.AddDays(5), 10_080) { Key = "antigravity/gemini-weekly/10080", Name = "Gemini · Week", Source = LimitSource.Antigravity }
+        ], null, null, null, null, null, now.AddSeconds(5));
+
+    var combined = LimitSnapshot.Combine(codex, antigravity)!;
+    Equal(4, combined.Windows.Count);
+    Equal(4, combined.Available.Count);
+    Equal("plus", combined.PlanType);
+
+    var settings = new AppSettings { DisplayMode = DisplayMode.Compact };
+    var vm = new OverlayViewModel(settings);
+    vm.SetCodexOnline(true);
+    vm.SetSnapshot(combined);
+
+    Equal(4, vm.Items.Count);
+    True(vm.Items[0].IsCodexIcon && !vm.Items[0].ShowDivider, "First Codex item shows Codex icon without divider");
+    True(!vm.Items[1].HasSourceIcon && !vm.Items[1].ShowDivider, "Second Codex item omits duplicate icon");
+    True(vm.Items[2].IsAntigravityIcon && vm.Items[2].ShowDivider, "First Antigravity item shows Antigravity icon and divider");
+    True(!vm.Items[3].HasSourceIcon && !vm.Items[3].ShowDivider, "Second Antigravity item omits duplicate icon");
+    True(vm.Items[2].Text.Contains("Gemini · 5 ч") && vm.Items[2].Text.Contains("43%"), "Antigravity item shows group name and percent");
+    True(vm.Tooltip.Contains("Codex") && vm.Tooltip.Contains("Antigravity"), "Tooltip includes both sources");
+
+    settings.TwoRows = true;
+    vm.UpdateSettings(settings);
+    True(vm.TwoRows, "Two rows enabled");
+    True(vm.Items[0].IsCodexIcon && vm.Items[2].IsAntigravityIcon, "Each row starts with its source icon");
+    True(!vm.Items[2].ShowDivider && vm.Items[2].Gap == 0, "Second row clears divider and gap");
+
+    // Partial staleness: stale Antigravity keeps Codex green while dimming Antigravity.
+    var staleAg = antigravity with { Windows = antigravity.Windows.Select(w => w with { IsStale = true }).ToArray() };
+    vm.SetSnapshot(LimitSnapshot.Combine(codex, staleAg));
+    True(!Equals(vm.Items[0].Color, System.Windows.Media.Brushes.Silver), "Fresh Codex item stays colored");
+    True(Equals(vm.Items[2].Color, System.Windows.Media.Brushes.Silver), "Stale Antigravity item turns silver");
+    True(vm.Tooltip.Contains("(устарели)"), "Tooltip marks stale Antigravity source");
+}
+
 static void ParsesPrimaryAndSecondary()
 {
     var snapshot = RateLimitParser.Parse("""
@@ -491,6 +633,7 @@ static void RoundTripsSettings()
         DisplayMode = DisplayMode.Detailed,
         Anchor = OverlayAnchor.BottomRight,
         AutomaticPosition = false,
+        AllowMove = true,
         OffsetX = 16.5,
         OffsetY = -91,
         RefreshIntervalSeconds = 60,
@@ -507,6 +650,7 @@ static void RoundTripsSettings()
     True(roundTrip.TwoRows, "Persist two rows");
     Equal(settings.Anchor, roundTrip.Anchor);
     Equal(settings.AutomaticPosition, roundTrip.AutomaticPosition);
+    Equal(settings.AllowMove, roundTrip.AllowMove);
     Equal(settings.OffsetX, roundTrip.OffsetX);
     Equal(settings.OffsetY, roundTrip.OffsetY);
     Equal(settings.RefreshIntervalSeconds, roundTrip.RefreshIntervalSeconds);
@@ -515,6 +659,31 @@ static void RoundTripsSettings()
     Equal(settings.OverlayFontSize, roundTrip.OverlayFontSize);
     var clamped = SettingsSerialization.Deserialize("""{"OverlayFontSize":99}""");
     Equal(24d, clamped.OverlayFontSize);
+}
+
+static void ManualPositionAndAllowMoveDefaults()
+{
+    var defaults = new AppSettings();
+    True(!defaults.AutomaticPosition, "Automatic composer tracking is off by default");
+    True(!defaults.AllowMove, "Dragging is locked by default");
+    var fromEmpty = SettingsSerialization.Deserialize("{}");
+    True(!fromEmpty.AutomaticPosition && !fromEmpty.AllowMove, "Empty settings keep manual locked defaults");
+
+    var window = new Rectangle(100, 50, 1200, 900);
+    var overlay = new Size(240, 40);
+    var anchor = OverlayPositionCalculator.CalculateAnchorPosition(window, overlay, OverlayAnchor.BottomLeft, composer: null);
+    var saved = new AppSettings
+    {
+        AutomaticPosition = false,
+        AllowMove = true,
+        Anchor = OverlayAnchor.BottomLeft,
+        OffsetX = 140,
+        OffsetY = -220
+    };
+    var restored = SettingsSerialization.Deserialize(SettingsSerialization.Serialize(saved));
+    var expected = new Point(anchor.X + 140, anchor.Y - 220);
+    Equal(expected, OverlayPositionCalculator.Calculate(window, overlay, 96, restored, composer: null));
+    True(restored.AllowMove, "AllowMove persists across restarts");
 }
 
 static void AppliesOverlayFontSizeSettings()

@@ -9,7 +9,8 @@ public sealed class AppSettings
 {
     public DisplayMode DisplayMode { get; set; } = DisplayMode.Compact;
     public OverlayAnchor Anchor { get; set; } = OverlayAnchor.BottomCenter;
-    public bool AutomaticPosition { get; set; } = true;
+    public bool AutomaticPosition { get; set; } = false;
+    public bool AllowMove { get; set; } = false;
     public bool ShowOverlay { get; set; } = true;
     public bool TwoRows { get; set; }
     public bool ShowResetTime { get; set; } = true;
