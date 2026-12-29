@@ -17,18 +17,12 @@ namespace LIMORA.App;
 public partial class App : System.Windows.Application
 {
     private const string InstanceMutexName = "Local\\LIMORA";
-    private const string WatcherMutexName = "Local\\LIMORA-Watcher";
     private const string AppDataRelaunchArgument = "--appdata-relaunch";
     private const string WatcherArgument = "--watcher";
     private const string CodexSessionArgument = "--codex-session";
     private Mutex? _mutex;
-    private Mutex? _watcherMutex;
     private AppServices? _services;
-    private CodexWindowTracker? _watcherTracker;
-    private DispatcherTimer? _watcherTimer;
     private bool _ownsMutex;
-    private bool _ownsWatcherMutex;
-    private bool _launchRequestedForCodexSession;
 
     // The installer holds this event until the executable has been replaced.
     private static bool IsInstalling()
@@ -48,14 +42,8 @@ public partial class App : System.Windows.Application
         }
         var logger = new LocalLogger();
         // A downloaded single-file release may have been renamed by the browser.
-        // Install it before taking either instance mutex, so an older running copy cannot block it.
+        // Install it before taking the instance mutex, so an older running copy cannot block it.
         if (TryRelaunchFromAppData(e, logger)) return;
-        if (e.Args.Contains(WatcherArgument, StringComparer.OrdinalIgnoreCase) ||
-            e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase))
-        {
-            StartWatcher(logger);
-            return;
-        }
 
         _mutex = new Mutex(initiallyOwned: true, InstanceMutexName, out var created);
         _ownsMutex = created;
@@ -77,8 +65,6 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        StartWatcherProcess(logger);
-
         var settingsService = new SettingsService(logger);
         var settings = settingsService.Load();
         var executable = CodexExecutableLocator.Find();
@@ -96,14 +82,12 @@ public partial class App : System.Windows.Application
         var tracker = new CodexWindowTracker(logger);
         var viewModel = new OverlayViewModel(settings);
         var overlay = new OverlayWindow(viewModel);
-        var launchedForCodex = e.Args.Contains(CodexSessionArgument, StringComparer.OrdinalIgnoreCase);
-        _services = new AppServices(settingsService, settings, provider, tracker, viewModel, overlay, logger, launchedForCodex, antigravityProvider);
+        _services = new AppServices(settingsService, settings, provider, tracker, viewModel, overlay, logger, antigravityProvider);
         var tray = new TrayService(_services);
         _services.Tray = tray;
 
         overlay.CalibrationFinished += (left, top) => _services.SaveCalibration(left, top);
         overlay.Show();
-        overlay.Hide();
 
         try
         {
@@ -115,17 +99,12 @@ public partial class App : System.Windows.Application
         }
 
         tracker.Start();
-        if (launchedForCodex && tracker.CurrentState is null)
-            _services.OnWindowStateChanged(null);
+        _services.Initialize(tracker.CurrentState);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _services?.Dispose();
-        _watcherTimer?.Stop();
-        _watcherTracker?.Dispose();
-        if (_ownsWatcherMutex) _watcherMutex?.ReleaseMutex();
-        _watcherMutex?.Dispose();
         if (_ownsMutex) _mutex?.ReleaseMutex();
         _mutex?.Dispose();
         base.OnExit(e);
@@ -224,114 +203,5 @@ public partial class App : System.Windows.Application
             if (shortcut is not null && Marshal.IsComObject(shortcut)) Marshal.FinalReleaseComObject(shortcut);
             if (shell is not null && Marshal.IsComObject(shell)) Marshal.FinalReleaseComObject(shell);
         }
-    }
-
-    private void StartWatcherProcess(LocalLogger logger)
-    {
-        var executablePath = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(executablePath)) return;
-
-        try
-        {
-            var startInfo = new ProcessStartInfo(executablePath)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = Path.GetDirectoryName(executablePath) ?? Environment.CurrentDirectory
-            };
-            startInfo.ArgumentList.Add(WatcherArgument);
-            using var watcher = Process.Start(startInfo);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            logger.Write("warning", "watcher_start_failed", ex.GetType().Name);
-        }
-    }
-
-    private void StartWatcher(LocalLogger logger)
-    {
-        _watcherMutex = new Mutex(initiallyOwned: true, WatcherMutexName, out _ownsWatcherMutex);
-        if (!_ownsWatcherMutex)
-        {
-            Shutdown();
-            return;
-        }
-
-        try
-        {
-            var settingsService = new SettingsService(logger);
-            var settings = settingsService.Load();
-            settingsService.ApplyStartupRegistration(settings.StartWithWindows, Environment.ProcessPath);
-        }
-        catch (Exception ex)
-        {
-            logger.Write("warning", "startup_registration_failed", ex.GetType().Name);
-        }
-
-        _watcherTracker = new CodexWindowTracker(logger);
-        _watcherTracker.Start();
-        _watcherTimer = new DispatcherTimer(DispatcherPriority.Background)
-        {
-            Interval = TimeSpan.FromSeconds(1)
-        };
-        _watcherTimer.Tick += (_, _) => EnsureCodexSession(logger);
-        _watcherTimer.Start();
-        EnsureCodexSession(logger);
-        logger.Write("info", "codex_watcher_started", "The background watcher is waiting for Codex Desktop.");
-    }
-
-    private void EnsureCodexSession(LocalLogger logger)
-    {
-        if (IsInstalling())
-        {
-            Shutdown();
-            return;
-        }
-        if (_watcherTracker?.CurrentState is null)
-        {
-            _launchRequestedForCodexSession = false;
-            return;
-        }
-
-        if (_launchRequestedForCodexSession) return;
-        var executablePath = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(executablePath)) return;
-        if (HasUiInstance(executablePath))
-        {
-            _launchRequestedForCodexSession = true;
-            return;
-        }
-
-        try
-        {
-            var startInfo = new ProcessStartInfo(executablePath)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = Path.GetDirectoryName(executablePath) ?? Environment.CurrentDirectory
-            };
-            startInfo.ArgumentList.Add(CodexSessionArgument);
-            using var application = Process.Start(startInfo);
-            _launchRequestedForCodexSession = application is not null;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            logger.Write("warning", "codex_session_start_failed", ex.GetType().Name);
-        }
-    }
-
-    private static bool HasUiInstance(string executablePath)
-    {
-        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executablePath)))
-        {
-            using (process)
-            {
-                if (process.Id == Environment.ProcessId) continue;
-                var path = WindowsNative.GetProcessImagePath(checked((uint)process.Id));
-                if (string.Equals(path, executablePath, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-        }
-
-        return false;
     }
 }

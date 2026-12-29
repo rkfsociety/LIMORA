@@ -74,7 +74,7 @@
                 <TextBlock x:Name="OverlayFontSizeValue" Grid.Column="1" HorizontalAlignment="Right"/>
               </Grid>
             </Grid>
-            <CheckBox x:Name="ShowOverlayBox" Content="Показывать оверлей рядом с Codex / Antigravity" Margin="0,12,0,0"/>
+            <CheckBox x:Name="ShowOverlayBox" Content="Показывать оверлей" Margin="0,12,0,0"/>
             <CheckBox x:Name="ShowResetTimeBox" Content="Время сброса при остатке ниже 20% и в подробном режиме"/>
           </StackPanel>
         </Border>
@@ -133,7 +133,7 @@
                 BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0">
           <StackPanel>
             <TextBlock Text="▷  Запуск и фоновые задачи" Style="{StaticResource SectionTitleStyle}"/>
-            <CheckBox x:Name="StartWithWindowsBox" Content="Отслеживать Codex и Antigravity при входе в Windows"/>
+            <CheckBox x:Name="StartWithWindowsBox" Content="Запускать LIMORA при входе в Windows"/>
             <CheckBox x:Name="AdaptiveBox" Content="Учитывать активность и сбросы при опросе"/>
             <CheckBox x:Name="AlertsBox" Content="Уведомлять о расходе и восстановлении лимитов"/>
             <CheckBox x:Name="ShortcutBox" Content="Ctrl + Alt + L — подробности на 8 секунд"/>

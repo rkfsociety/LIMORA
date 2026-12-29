@@ -44,9 +44,9 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
 {
     private AppSettings _settings;
     private LimitSnapshot? _snapshot;
-    private bool _codexOnline;
+    private bool _codexOnline = true;
     private bool _calibrating;
-    private string _text = "Codex / Antigravity недоступны";
+    private string _text = "Лимиты недоступны";
     public LimitSnapshot? Snapshot => _snapshot;
     public bool Stale { get; private set; }
     public bool Expanded { get; private set; }
@@ -54,7 +54,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     public List<Indicator> Items { get; private set; } = [];
     public List<IndicatorGroup> Groups { get; private set; } = [];
     public bool HasData => Groups.Count > 0;
-    public string StatusText { get; private set; } = "Codex недоступен";
+    public string StatusText { get; private set; } = "Лимиты недоступны";
     public string StaleText { get; private set; } = string.Empty;
     public bool ShowStaleText => !string.IsNullOrEmpty(StaleText);
     public bool TwoRows => _settings.Layout == PanelLayout.TwoRows && Items.Count > 1;
@@ -66,7 +66,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         percent <= settings.CriticalThreshold ? settings.CriticalColor :
         percent <= settings.WarningThreshold ? settings.WarningColor : settings.NormalColor;
 
-    private string _tooltip = "Ожидание запуска Codex Desktop или Antigravity.";
+    private string _tooltip = "Загрузка лимитов…";
 
     public OverlayViewModel(AppSettings settings) => _settings = settings;
 
