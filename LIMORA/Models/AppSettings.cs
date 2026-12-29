@@ -1,6 +1,7 @@
 namespace LIMORA.Models;
 
 public enum DisplayMode { Compact, Bars, Detailed, Adaptive, Rings }
+public enum PanelLayout { OneRow, TwoRows, ThreeRows }
 public enum ResetFormat { Absolute, Countdown, Both }
 public sealed record PositionProfile(OverlayAnchor Anchor, double X, double Y);
 public enum OverlayAnchor { BottomCenter, BottomRight, BottomLeft }
@@ -8,11 +9,20 @@ public enum OverlayAnchor { BottomCenter, BottomRight, BottomLeft }
 public sealed class AppSettings
 {
     public DisplayMode DisplayMode { get; set; } = DisplayMode.Compact;
+    public PanelLayout Layout { get; set; } = PanelLayout.OneRow;
     public OverlayAnchor Anchor { get; set; } = OverlayAnchor.BottomCenter;
     public bool AutomaticPosition { get; set; } = false;
     public bool AllowMove { get; set; } = false;
     public bool ShowOverlay { get; set; } = true;
-    public bool TwoRows { get; set; }
+    public bool TwoRows
+    {
+        get => Layout == PanelLayout.TwoRows;
+        set
+        {
+            if (value) Layout = PanelLayout.TwoRows;
+            else if (Layout == PanelLayout.TwoRows) Layout = PanelLayout.OneRow;
+        }
+    }
     public bool ShowResetTime { get; set; } = true;
     public double OverlayFontSize { get; set; } = 16;
     public double OffsetX { get; set; }
@@ -63,6 +73,7 @@ public sealed class AppSettings
         Profiles = (Profiles ?? []).Where(p => p.Value is { X: >= -4000 and <= 4000, Y: >= -4000 and <= 4000 }
             && Enum.IsDefined(p.Value.Anchor)).ToDictionary();
         if (!Enum.IsDefined(DisplayMode)) DisplayMode = DisplayMode.Compact;
+        if (!Enum.IsDefined(Layout)) Layout = PanelLayout.OneRow;
         if (!Enum.IsDefined(Anchor)) Anchor = OverlayAnchor.BottomCenter;
         OverlayFontSize = double.IsFinite(OverlayFontSize) ? Math.Clamp(OverlayFontSize, 12, 24) : 16;
         RefreshIntervalSeconds = Math.Clamp(RefreshIntervalSeconds, 30, 300);

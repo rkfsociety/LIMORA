@@ -37,7 +37,7 @@
             BorderThickness="1" CornerRadius="12" Margin="0,12" Padding="14,6">
       <DockPanel>
         <TextBlock Text="Предпросмотр оверлея" Foreground="{StaticResource MutedTextBrush}"/>
-        <Viewbox Height="54" StretchDirection="DownOnly">
+        <Viewbox Height="72" StretchDirection="DownOnly">
           <local:IndicatorPanel x:Name="Preview"/>
         </Viewbox>
       </DockPanel>
@@ -55,12 +55,17 @@
           <StackPanel>
             <TextBlock Text="▣  Отображение" Style="{StaticResource SectionTitleStyle}"/>
             <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <TextBlock Text="Режим" Style="{StaticResource FieldLabelStyle}"/>
               <ComboBox x:Name="DisplayModeBox" DisplayMemberPath="Title" SelectedValuePath="Value" Grid.Column="1"/>
             </Grid>
             <Grid Margin="0,8,0,0">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <TextBlock Text="Строки" Style="{StaticResource FieldLabelStyle}"/>
+              <ComboBox x:Name="LayoutBox" DisplayMemberPath="Title" SelectedValuePath="Value" Grid.Column="1"/>
+            </Grid>
+            <Grid Margin="0,8,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <TextBlock Text="Размер текста (DIP)" Style="{StaticResource FieldLabelStyle}"/>
               <Grid Grid.Column="1">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="36"/></Grid.ColumnDefinitions>
@@ -70,7 +75,6 @@
               </Grid>
             </Grid>
             <CheckBox x:Name="ShowOverlayBox" Content="Показывать оверлей рядом с Codex / Antigravity" Margin="0,12,0,0"/>
-            <CheckBox x:Name="TwoRowsBox" Content="Лимиты в две строки"/>
             <CheckBox x:Name="ShowResetTimeBox" Content="Время сброса при остатке ниже 20% и в подробном режиме"/>
           </StackPanel>
         </Border>

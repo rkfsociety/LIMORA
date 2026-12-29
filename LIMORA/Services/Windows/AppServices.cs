@@ -249,9 +249,11 @@ public sealed class AppServices : IDisposable
         }
     }
 
-    public void SetTwoRows(bool enabled)
+    public void SetTwoRows(bool enabled) => SetLayout(enabled ? PanelLayout.TwoRows : PanelLayout.OneRow);
+
+    public void SetLayout(PanelLayout layout)
     {
-        Settings.TwoRows = enabled;
+        Settings.Layout = layout;
         _viewModel.UpdateSettings(Settings);
         SaveSettings();
     }

@@ -32,7 +32,8 @@ public sealed record IndicatorGroup(
     double IconSize,
     bool ShowDivider,
     bool Stacked,
-    List<Indicator> Items)
+    List<Indicator> Items,
+    bool ShowRowDivider = false)
 {
     public bool IsCodexIcon => Icon == LimitIcon.Codex;
     public bool IsGeminiIcon => Icon == LimitIcon.Gemini;
@@ -56,7 +57,8 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
     public string StatusText { get; private set; } = "Codex недоступен";
     public string StaleText { get; private set; } = string.Empty;
     public bool ShowStaleText => !string.IsNullOrEmpty(StaleText);
-    public bool TwoRows => _settings.TwoRows && Items.Count > 1;
+    public bool TwoRows => _settings.Layout == PanelLayout.TwoRows && Items.Count > 1;
+    public bool ThreeRows => _settings.Layout == PanelLayout.ThreeRows && Groups.Count > 1;
     public System.Windows.CornerRadius Radius => new(_settings.Radius);
     public Brush Background => new SolidColorBrush(Parse(_settings.BackgroundColor)) { Opacity = _settings.BackgroundOpacity / 100d };
     private static Color Parse(string hex) => (Color)ColorConverter.ConvertFromString(hex);
@@ -122,6 +124,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
             Groups = [];
             Items = [new(Text, Brushes.Silver, 0, false, [])];
             OnPropertyChanged(nameof(TwoRows));
+            OnPropertyChanged(nameof(ThreeRows));
             OnPropertyChanged(nameof(Items));
             OnPropertyChanged(nameof(Groups));
             OnPropertyChanged(nameof(HasData));
@@ -135,7 +138,8 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
         var windows = _settings.SelectWindows(_snapshot);
         var mode = Expanded ? DisplayMode.Detailed : _settings.DisplayMode;
         var iconSize = Math.Round(Math.Clamp(_settings.OverlayFontSize * 0.95, 13, 22));
-        var twoRows = _settings.TwoRows && windows.Count > 1;
+        var twoRows = _settings.Layout == PanelLayout.TwoRows && windows.Count > 1;
+        var threeRows = _settings.Layout == PanelLayout.ThreeRows;
         var secondRow = twoRows ? (windows.Count + 1) / 2 : -1;
 
         Items = [];
@@ -188,7 +192,15 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
                     LimitIcon.Claude => "Claude / GPT",
                     _ => "Gemini"
                 };
-                Groups.Add(new IndicatorGroup(icon, iconTooltip, iconSize, Groups.Count > 0, twoRows, currentGroupItems));
+                var hasPreviousGroup = Groups.Count > 0;
+                Groups.Add(new IndicatorGroup(
+                    icon,
+                    iconTooltip,
+                    iconSize,
+                    ShowDivider: hasPreviousGroup && !threeRows,
+                    Stacked: twoRows,
+                    currentGroupItems,
+                    ShowRowDivider: hasPreviousGroup && threeRows));
             }
             var groupGap = twoRows || currentGroupItems.Count == 0 ? 0 : _settings.Spacing;
             currentGroupItems.Add(flatItem with { Gap = groupGap, Source = null, Icon = null, ShowDivider = false });
@@ -200,6 +212,7 @@ public sealed class OverlayViewModel : INotifyPropertyChanged
             Items[secondRow] = Items[secondRow] with { Gap = 0, ShowDivider = false };
         StatusText = string.Empty;
         OnPropertyChanged(nameof(TwoRows));
+        OnPropertyChanged(nameof(ThreeRows));
         Text = string.Join("  ·  ", Items.Select(i => i.Text));
         OnPropertyChanged(nameof(Items));
         OnPropertyChanged(nameof(Groups));

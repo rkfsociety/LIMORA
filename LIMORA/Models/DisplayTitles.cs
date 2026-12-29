@@ -19,6 +19,20 @@ public static class DisplayTitles
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 
+    public static string Title(this PanelLayout layout) => !Russian ? layout switch
+    {
+        PanelLayout.OneRow => "1 row",
+        PanelLayout.TwoRows => "2 rows",
+        PanelLayout.ThreeRows => "3 rows (by provider)",
+        _ => throw new ArgumentOutOfRangeException(nameof(layout))
+    } : layout switch
+    {
+        PanelLayout.OneRow => "1 строка",
+        PanelLayout.TwoRows => "2 строки",
+        PanelLayout.ThreeRows => "3 строки (по провайдерам)",
+        _ => throw new ArgumentOutOfRangeException(nameof(layout))
+    };
+
     public static string Title(this ResetFormat format) => !Russian ? format switch
     {
         ResetFormat.Absolute => "Local time", ResetFormat.Countdown => "Countdown",

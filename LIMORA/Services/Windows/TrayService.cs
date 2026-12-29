@@ -19,7 +19,7 @@ public sealed class TrayService : IDisposable
     private readonly Forms.ToolStripMenuItem _calibrateItem;
     private readonly Forms.ToolStripMenuItem _checkForUpdatesItem;
     private readonly Forms.ToolStripMenuItem _automaticPositionItem;
-    private readonly Forms.ToolStripMenuItem _twoRowsItem = new LimoraMenuItem(L("В две строки", "Two rows")) { CheckOnClick = true };
+    private readonly Dictionary<PanelLayout, Forms.ToolStripMenuItem> _layoutItems = [];
     private readonly Dictionary<DisplayMode, Forms.ToolStripMenuItem> _displayItems = [];
     private readonly Dictionary<OverlayAnchor, Forms.ToolStripMenuItem> _anchorItems = [];
     private readonly Forms.ContextMenuStrip _menu;
@@ -44,8 +44,13 @@ public sealed class TrayService : IDisposable
         }
 
         displayMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
-        _twoRowsItem.Click += (_, _) => _services.SetTwoRows(_twoRowsItem.Checked);
-        displayMenu.DropDownItems.Add(_twoRowsItem);
+        foreach (var layout in Enum.GetValues<PanelLayout>())
+        {
+            var item = Item(layout.Title(), "radio");
+            item.Click += (_, _) => _services.SetLayout(layout);
+            _layoutItems[layout] = item;
+            displayMenu.DropDownItems.Add(item);
+        }
 
         var positionMenu = Item(L("Положение", "Position"), "position");
         _automaticPositionItem = Item(L("Авто к полю ввода", "Auto near input"), "radio");
@@ -115,7 +120,7 @@ public sealed class TrayService : IDisposable
         if (preview)
         {
             _showOverlayItem.Checked = true;
-            _twoRowsItem.Checked = true;
+            _layoutItems[PanelLayout.TwoRows].Checked = true;
             _automaticPositionItem.Checked = false;
             _displayItems[DisplayMode.Compact].Checked = true;
         }
@@ -150,7 +155,7 @@ public sealed class TrayService : IDisposable
     private void SyncMenuState()
     {
         _showOverlayItem.Checked = _services.Settings.ShowOverlay;
-        _twoRowsItem.Checked = _services.Settings.TwoRows;
+        foreach (var pair in _layoutItems) pair.Value.Checked = pair.Key == _services.Settings.Layout;
         _startWithWindowsItem.Checked = _services.Settings.StartWithWindows;
         _calibrateItem.Checked = _services.IsCalibrating;
         _calibrateItem.Text = L("Разрешить перемещение", "Allow moving");

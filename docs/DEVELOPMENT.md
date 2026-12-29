@@ -1,6 +1,6 @@
 # Техническая документация LIMORA
 
-Документ описывает внутреннее устройство, протоколы получения данных, локальное хранение, сборку, тестирование и CI/CD для **LIMORA v1.1.21**.
+Документ описывает внутреннее устройство, протоколы получения данных, локальное хранение, сборку, тестирование и CI/CD для **LIMORA v1.1.22**.
 
 Пользовательская документация находится в [README.md](../README.md). Спецификация локального экспорта для DeckPulse — в [DECK_STATUS.md](DECK_STATUS.md).
 
@@ -54,7 +54,7 @@ LIMORA/
     ├── HistoryWindow.xaml(.cs)              окно истории расхода с вкладками Codex/Gemini/Claude
     ├── HistoryLimitCard.xaml(.cs)           карточки остатка и расхода цикла
     └── HistoryChart.cs                      интерактивный график (масштаб, панорамирование, сбросы)
-Tests/                                       консольный набор поведенческих проверок (43 теста)
+Tests/                                       консольный набор поведенческих проверок (44 теста)
 tools/SettingsPreview/                       утилита off-screen рендера окон WPF
 build.ps1                                    Release-тесты и single-file publish win-x64
 .github/workflows/ci.yml                     CI/CD: тесты, сборка и автопубликация релизов
@@ -110,7 +110,7 @@ build.ps1                                    Release-тесты и single-file p
   - При включённом `AutomaticPosition = true` поиск composer через UIA работает как раньше.
 - В `OverlayViewModel`:
   - `Groups` объединяет подряд идущие окна с одинаковым `LimitIcon`, чтобы на панели отображалась только иконка провайдера без подписей (иконки `Codex`, `Gemini`, `Claude`).
-  - В режиме `TwoRows` (`Stacked = true`) окна каждого провайдера выводятся вертикально друг под другом без разрыва группы между строками.
+  - `PanelLayout` поддерживает три компоновки: `OneRow` (в одну строку), `TwoRows` (`Stacked = true`, окна каждого провайдера столбцом без разрыва группы между строками) и `ThreeRows` (`ThreeRows = true`, `ShowRowDivider = true` — провайдер под провайдером в вертикальном стеке без вертикальных разделителей). Поле `TwoRows` в `settings.json` сохранено для обратной совместимости.
   - Названия лимитов отображаются только при `Expanded = true` (**Ctrl + Alt + L** на 8 секунд).
 
 ## История, прогноз и уведомления
@@ -149,7 +149,7 @@ build.ps1                                    Release-тесты и single-file p
 .\build.ps1
 ```
 
-Скрипт запускает `Tests\LIMORA.Tests.csproj` (Release, 43 проверки) и публикует self-contained single-file бинарник в `dist\LIMORA.exe`.
+Скрипт запускает `Tests\LIMORA.Tests.csproj` (Release, 44 проверки) и публикует self-contained single-file бинарник в `dist\LIMORA.exe`.
 
 > **Примечание**: `tools/SettingsPreview` требует подключения словаря `LIMORA/Views/LimoraTheme.xaml` при создании `SettingsWindow` вне полного приложения `App.xaml`.
 

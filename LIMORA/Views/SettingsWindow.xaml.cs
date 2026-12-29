@@ -65,13 +65,14 @@ public partial class SettingsWindow : Window
         _manualOffsetsInitialized = !_settings.AutomaticPosition;
         DisplayModeBox.ItemsSource = Enum.GetValues<DisplayMode>().Select(value => new { Value = value, Title = value.Title() });
         DisplayModeBox.SelectedValue = _settings.DisplayMode;
+        LayoutBox.ItemsSource = Enum.GetValues<PanelLayout>().Select(value => new { Value = value, Title = value.Title() });
+        LayoutBox.SelectedValue = _settings.Layout;
         AutomaticPositionRadio.IsChecked = _settings.AutomaticPosition;
         AllowMoveBox.IsChecked = _settings.AllowMove;
         LeftPositionRadio.IsChecked = !_settings.AutomaticPosition && _settings.Anchor == OverlayAnchor.BottomLeft;
         RightPositionRadio.IsChecked = !_settings.AutomaticPosition && _settings.Anchor == OverlayAnchor.BottomRight;
         ShowOverlayBox.IsChecked = _settings.ShowOverlay;
         ShowResetTimeBox.IsChecked = _settings.ShowResetTime;
-        TwoRowsBox.IsChecked = _settings.TwoRows;
         OverlayFontSizeSlider.Value = _settings.OverlayFontSize;
         OffsetXBox.Text = _settings.OffsetX.ToString(CultureInfo.InvariantCulture);
         OffsetYBox.Text = _settings.OffsetY.ToString(CultureInfo.InvariantCulture);
@@ -99,8 +100,8 @@ public partial class SettingsWindow : Window
     }
 
     private string State() => string.Join("|", new object?[] {
-        DisplayModeBox.SelectedValue, FormatBox.SelectedValue, OverlayFontSizeSlider.Value,
-        ShowOverlayBox.IsChecked, TwoRowsBox.IsChecked, ShowResetTimeBox.IsChecked,
+        DisplayModeBox.SelectedValue, LayoutBox.SelectedValue, FormatBox.SelectedValue, OverlayFontSizeSlider.Value,
+        ShowOverlayBox.IsChecked, ShowResetTimeBox.IsChecked,
         AutomaticPositionRadio.IsChecked, AllowMoveBox.IsChecked, LeftPositionRadio.IsChecked, RightPositionRadio.IsChecked,
         OffsetXBox.Text, OffsetYBox.Text, RefreshIntervalBox.Text, WarningThresholdBox.Text, CriticalThresholdBox.Text,
         StartWithWindowsBox.IsChecked, AdaptiveBox.IsChecked, AlertsBox.IsChecked, ShortcutBox.IsChecked,
@@ -115,9 +116,8 @@ public partial class SettingsWindow : Window
             ["Настройки"] = "Settings", ["Параметры приложения и лимитов"] = "Application and limit settings",
             ["Основные"] = "General", ["Оформление и лимиты"] = "Appearance and limits",
             ["Предпросмотр оверлея"] = "Overlay preview", ["▣  Отображение"] = "▣  Display",
-            ["Режим"] = "Mode", ["Размер текста (DIP)"] = "Text size (DIP)",
+            ["Режим"] = "Mode", ["Строки"] = "Rows", ["Размер текста (DIP)"] = "Text size (DIP)",
             ["Показывать оверлей рядом с Codex / Antigravity"] = "Show overlay near Codex / Antigravity",
-            ["Лимиты в две строки"] = "Limits in two rows",
             ["Время сброса при остатке ниже 20% и в подробном режиме"] = "Reset time below 20% and in detailed mode",
             ["⌖  Положение окна"] = "⌖  Window position",
             ["Разрешить перемещение мышью (позиция сохраняется)"] = "Allow dragging with mouse (position is saved)",
@@ -204,8 +204,8 @@ public partial class SettingsWindow : Window
         _settings.Spacing = (int)SpacingSlider.Value;
         _settings.ResetFormat = (ResetFormat)FormatBox.SelectedValue;
         _settings.DisplayMode = (DisplayMode)DisplayModeBox.SelectedValue;
+        if (LayoutBox.SelectedValue is PanelLayout layout) _settings.Layout = layout;
         _settings.ShowResetTime = ShowResetTimeBox.IsChecked == true;
-        _settings.TwoRows = TwoRowsBox.IsChecked == true;
         _settings.OverlayFontSize = OverlayFontSizeSlider.Value;
         if (int.TryParse(WarningThresholdBox.Text, out var warning)) _settings.WarningThreshold = warning;
         if (int.TryParse(CriticalThresholdBox.Text, out var critical)) _settings.CriticalThreshold = critical;

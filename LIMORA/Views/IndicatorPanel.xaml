@@ -6,10 +6,20 @@
   </UserControl.Resources>
   <Border Margin="2" Padding="13,7" CornerRadius="{Binding Radius}" Background="{Binding Background}"
           BorderThickness="1" BorderBrush="{Binding CalibrationAccent}" ToolTip="{Binding Tooltip}">
-    <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+    <StackPanel VerticalAlignment="Center"
                 TextElement.FontFamily="Segoe UI Variable Text, Segoe UI"
                 TextElement.FontSize="{Binding OverlayFontSize}"
                 TextElement.FontWeight="SemiBold">
+      <StackPanel.Style>
+        <Style TargetType="StackPanel">
+          <Setter Property="Orientation" Value="Horizontal"/>
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding ThreeRows}" Value="True">
+              <Setter Property="Orientation" Value="Vertical"/>
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </StackPanel.Style>
       <TextBlock Text="{Binding StatusText}" Foreground="Silver" VerticalAlignment="Center">
         <TextBlock.Style>
           <Style TargetType="TextBlock">
@@ -23,16 +33,28 @@
         </TextBlock.Style>
       </TextBlock>
       <ItemsControl ItemsSource="{Binding Groups}" Visibility="{Binding HasData, Converter={StaticResource VisibleIf}}">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel Orientation="Horizontal"/>
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
+        <ItemsControl.Style>
+          <Style TargetType="ItemsControl">
+            <Setter Property="ItemsPanel">
+              <Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></Setter.Value>
+            </Setter>
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding ThreeRows}" Value="True">
+                <Setter Property="ItemsPanel">
+                  <Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Vertical"/></ItemsPanelTemplate></Setter.Value>
+                </Setter>
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </ItemsControl.Style>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Border Width="1" Margin="14,3,14,3" Background="#3AFFFFFF"
-                      Visibility="{Binding ShowDivider, Converter={StaticResource VisibleIf}}"/>
+            <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+              <Border Height="1" Margin="0,3,0,3" Background="#2AFFFFFF"
+                      Visibility="{Binding ShowRowDivider, Converter={StaticResource VisibleIf}}"/>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="1" Margin="14,3,14,3" Background="#3AFFFFFF"
+                        Visibility="{Binding ShowDivider, Converter={StaticResource VisibleIf}}"/>
               <Viewbox Width="{Binding IconSize}" Height="{Binding IconSize}" Margin="0,0,8,0"
                        VerticalAlignment="Center" ToolTip="{Binding IconTooltip}">
                 <Canvas Width="24" Height="24">
@@ -92,12 +114,24 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              </StackPanel>
             </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <TextBlock Text="{Binding StaleText}" Foreground="Silver" Margin="14,0,0,0" VerticalAlignment="Center"
-                 Visibility="{Binding ShowStaleText, Converter={StaticResource VisibleIf}}"/>
+      <TextBlock Text="{Binding StaleText}" Foreground="Silver" VerticalAlignment="Center"
+                 Visibility="{Binding ShowStaleText, Converter={StaticResource VisibleIf}}">
+        <TextBlock.Style>
+          <Style TargetType="TextBlock">
+            <Setter Property="Margin" Value="14,0,0,0"/>
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding ThreeRows}" Value="True">
+                <Setter Property="Margin" Value="0,5,0,0"/>
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </TextBlock.Style>
+      </TextBlock>
     </StackPanel>
   </Border>
 </UserControl>

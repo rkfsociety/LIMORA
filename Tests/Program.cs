@@ -60,6 +60,7 @@ var tests = new (string Name, Action Run)[]
     ("positions relative to the Codex window", PositionsRelativeToWindow),
     ("avoids the composer on the right, left and above", PositionsByComposer),
     ("lays out limits in two rows without changing the display mode", TwoRowIndicators),
+    ("lays out providers in three stacked rows without vertical dividers", ThreeRowProviderIndicators),
     ("clamps the overlay inside narrow windows", ClampsNarrowWindow)
 };
 
@@ -666,6 +667,14 @@ static void RoundTripsSettings()
     Equal(settings.OverlayFontSize, roundTrip.OverlayFontSize);
     var clamped = SettingsSerialization.Deserialize("""{"OverlayFontSize":99}""");
     Equal(24d, clamped.OverlayFontSize);
+    var legacyTwoRows = SettingsSerialization.Deserialize("""{"TwoRows":true}""");
+    Equal(PanelLayout.TwoRows, legacyTwoRows.Layout);
+    True(legacyTwoRows.TwoRows, "Legacy TwoRows maps to PanelLayout.TwoRows");
+    var threeRows = SettingsSerialization.Deserialize(SettingsSerialization.Serialize(new AppSettings { Layout = PanelLayout.ThreeRows }));
+    Equal(PanelLayout.ThreeRows, threeRows.Layout);
+    True(!threeRows.TwoRows, "ThreeRows does not report TwoRows");
+    var threeRowsReversed = SettingsSerialization.Deserialize("""{"TwoRows":false,"Layout":"ThreeRows"}""");
+    Equal(PanelLayout.ThreeRows, threeRowsReversed.Layout);
 }
 
 static void ManualPositionAndAllowMoveDefaults()
@@ -741,6 +750,46 @@ static void TwoRowIndicators()
     settings.LimitOrder = ["Week"];
     vm.UpdateSettings(settings);
     True(!vm.TwoRows && vm.Items.Count == 1, "Avoid an empty second row");
+}
+
+static void ThreeRowProviderIndicators()
+{
+    var now = DateTimeOffset.UtcNow;
+    var codex = new LimitSnapshot(
+        [
+            new("5h", 28, now.AddHours(2), 300) { Key = "codex/primary/300", Source = LimitSource.Codex },
+            new("Week", 75, now.AddDays(3), 10_080) { Key = "codex/secondary/10080", Source = LimitSource.Codex }
+        ], null, null, null, null, null, now);
+    var antigravity = new LimitSnapshot(
+        [
+            new("5h", 73, now.AddHours(1), 300) { Key = "antigravity/gemini-5h/300", Source = LimitSource.Antigravity, Icon = LimitIcon.Gemini },
+            new("Week", 93, now.AddDays(5), 10_080) { Key = "antigravity/gemini-weekly/10080", Source = LimitSource.Antigravity, Icon = LimitIcon.Gemini },
+            new("5h", 100, null, 300) { Key = "antigravity/3p-5h/300", Source = LimitSource.Antigravity, Icon = LimitIcon.Claude },
+            new("Week", 100, null, 10_080) { Key = "antigravity/3p-weekly/10080", Source = LimitSource.Antigravity, Icon = LimitIcon.Claude }
+        ], null, null, null, null, null, now);
+    var combined = LimitSnapshot.Combine(codex, antigravity)!;
+
+    var settings = new AppSettings { DisplayMode = DisplayMode.Rings, Layout = PanelLayout.ThreeRows };
+    var vm = new OverlayViewModel(settings);
+    vm.SetSnapshot(combined);
+    True(vm.ThreeRows && !vm.TwoRows, "ThreeRows active without TwoRows");
+    Equal(3, vm.Groups.Count);
+    True(vm.Groups.All(g => !g.Stacked && !g.ShowDivider), "Providers render as horizontal rows without vertical dividers");
+    True(!vm.Groups[0].ShowRowDivider && vm.Groups[1].ShowRowDivider && vm.Groups[2].ShowRowDivider, "Row dividers appear between providers");
+    True(vm.Groups.All(g => g.Items.Count == 2 && g.Items[0].Gap == 0 && g.Items[1].Gap == settings.Spacing && g.Items.All(i => i.Ring)), "Horizontal items and display mode preserved per row");
+
+    vm.SetSnapshot(codex);
+    True(!vm.ThreeRows && vm.Groups.Count == 1 && !vm.Groups[0].ShowRowDivider, "Single provider does not enable stacked multi-row chrome");
+
+    var culture = System.Globalization.CultureInfo.CurrentUICulture;
+    try
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo("ru-RU");
+        Equal("3 строки (по провайдерам)", PanelLayout.ThreeRows.Title());
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo("en-US");
+        Equal("3 rows (by provider)", PanelLayout.ThreeRows.Title());
+    }
+    finally { System.Globalization.CultureInfo.CurrentUICulture = culture; }
 }
 
 static void ClampsNarrowWindow()
