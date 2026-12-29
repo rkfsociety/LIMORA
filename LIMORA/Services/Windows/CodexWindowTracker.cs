@@ -321,7 +321,10 @@ public sealed class CodexWindowTracker : IDisposable
         var scale = state.Dpi / 96d;
         var width = Math.Max(1, (int)Math.Ceiling(overlay.ActualWidth * scale));
         var height = Math.Max(1, (int)Math.Ceiling(overlay.ActualHeight * scale));
-        var position = OverlayPositionCalculator.Calculate(state.Bounds, new System.Drawing.Size(width, height), state.Dpi, settings, composerBounds);
+        var clampBounds = settings.AutomaticPosition
+            ? (Rectangle?)null
+            : System.Windows.Forms.SystemInformation.VirtualScreen;
+        var position = OverlayPositionCalculator.Calculate(state.Bounds, new System.Drawing.Size(width, height), state.Dpi, settings, composerBounds, clampBounds);
         WindowsNative.SetWindowPos(_overlay, WindowsNative.HwndTopmost, position.X, position.Y, width, height,
             WindowsNative.SwpNoActivate | WindowsNative.SwpShowWindow);
     }

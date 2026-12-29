@@ -829,6 +829,30 @@ static void ManualPositionAndAllowMoveDefaults()
     Equal(expected, OverlayPositionCalculator.Calculate(window, overlay, 96, restored, composer: null));
     Equal(expected, OverlayPositionCalculator.Calculate(window, overlay, 96, restored, composer: new Rectangle(300, 700, 500, 100)));
     True(restored.AllowMove, "AllowMove persists across restarts");
+
+    // Manual position dragged outside a narrow target window must not snap back to window edges.
+    var narrowWindow = new Rectangle(0, 0, 854, 1392);
+    var virtualScreen = new Rectangle(0, 0, 2560, 1392);
+    var rightOutside = new AppSettings
+    {
+        AutomaticPosition = false,
+        Anchor = OverlayAnchor.BottomRight,
+        OffsetX = 856,
+        OffsetY = -10
+    };
+    var rightAnchor = OverlayPositionCalculator.CalculateAnchorPosition(narrowWindow, overlay, OverlayAnchor.BottomRight);
+    Equal(new Point(rightAnchor.X + 856, rightAnchor.Y - 10),
+        OverlayPositionCalculator.Calculate(narrowWindow, overlay, 96, rightOutside, clampBounds: virtualScreen));
+    var leftOutside = new AppSettings
+    {
+        AutomaticPosition = false,
+        Anchor = OverlayAnchor.BottomLeft,
+        OffsetX = -300,
+        OffsetY = -10
+    };
+    var leftAnchor = OverlayPositionCalculator.CalculateAnchorPosition(narrowWindow, overlay, OverlayAnchor.BottomLeft);
+    Equal(new Point(leftAnchor.X - 300, leftAnchor.Y - 10),
+        OverlayPositionCalculator.Calculate(narrowWindow, overlay, 96, leftOutside, clampBounds: new Rectangle(-1080, 0, 3640, 1392)));
 }
 
 static void AppliesOverlayFontSizeSettings()

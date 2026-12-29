@@ -8,7 +8,7 @@ public static class OverlayPositionCalculator
     public static string ProfileKey(string monitor, Size size, uint dpi) =>
         $"{monitor}/{size.Width}x{size.Height}@{dpi}";
 
-    public static Point Calculate(Rectangle window, Size overlay, uint dpi, AppSettings settings, Rectangle? composer = null)
+    public static Point Calculate(Rectangle window, Size overlay, uint dpi, AppSettings settings, Rectangle? composer = null, Rectangle? clampBounds = null)
     {
         var scale = Math.Max(1, dpi) / 96d;
         int x;
@@ -37,8 +37,12 @@ public static class OverlayPositionCalculator
             y = anchor.Y + (int)Math.Round(settings.OffsetY * scale);
         }
 
-        x = Math.Clamp(x, window.Left + 4, Math.Max(window.Left + 4, window.Right - overlay.Width - 4));
-        y = Math.Clamp(y, window.Top + 4, Math.Max(window.Top + 4, window.Bottom - overlay.Height - 4));
+        var bounds = settings.AutomaticPosition ? window : clampBounds;
+        if (bounds is { } area)
+        {
+            x = Math.Clamp(x, area.Left + 4, Math.Max(area.Left + 4, area.Right - overlay.Width - 4));
+            y = Math.Clamp(y, area.Top + 4, Math.Max(area.Top + 4, area.Bottom - overlay.Height - 4));
+        }
         return new Point(x, y);
     }
 
