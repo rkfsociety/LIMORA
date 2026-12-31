@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\limora.ico</ApplicationIcon>
     <AssemblyName>LIMORA</AssemblyName>
     <RootNamespace>LIMORA</RootNamespace>
-    <Version>1.1.26</Version>
+    <Version>1.1.27</Version>
     <Authors>LIMORA</Authors>
     <Description>Lightweight Codex and Antigravity rate-limit overlay for Windows.</Description>
   </PropertyGroup>

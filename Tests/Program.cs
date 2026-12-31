@@ -20,6 +20,7 @@ var tests = new (string Name, Action Run)[]
     ("parses Antigravity agy usage JSON across groups and buckets", ParsesAntigravityUsage),
     ("handles invalid or non-success Antigravity usage responses", HandlesInvalidAntigravityUsage),
     ("missing Antigravity CLI reports unavailable", MissingAntigravityCliReportsUnavailable),
+    ("Antigravity provider retries transient CLI failure", AntigravityProviderRetriesTransientFailure),
     ("combines Codex and Antigravity limits with source icons and divider", CombinesCodexAndAntigravityWithIcons),
     ("Deck export uses exact ordinary Codex windows only", DeckWindows),
     ("Deck export invalidates stale polls on failure or stop", DeckLifecycle),
@@ -531,6 +532,46 @@ static void MissingAntigravityCliReportsUnavailable()
     True(called, "Provider should notify when CLI is missing");
     True(received is null, "Missing CLI yields null snapshot");
     True(!provider.HasCurrentSnapshot, "HasCurrentSnapshot stays false");
+}
+
+static void AntigravityProviderRetriesTransientFailure()
+{
+    var dir = Directory.CreateTempSubdirectory("limora-agy-retry-");
+    try
+    {
+        var scriptPath = Path.Combine(dir.FullName, "fake-agy.cmd");
+        File.WriteAllText(scriptPath, """
+            @echo off
+            if not exist "%~dp0marker.txt" (
+              echo fail > "%~dp0marker.txt"
+              exit /b 1
+            )
+            echo {"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.85}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":0.95}]}]}}}
+            """);
+
+        using var export = new DeckStatusExport(dir.FullName);
+        using var provider = new AntigravityUsageProvider(
+            scriptPath,
+            new LocalLogger(),
+            deckExport: export,
+            commandTimeout: TimeSpan.FromSeconds(10),
+            retryDelay: TimeSpan.Zero);
+
+        LimitSnapshot? received = null;
+        provider.SnapshotChanged += s => received = s;
+        provider.RefreshAsync().GetAwaiter().GetResult();
+
+        True(provider.HasCurrentSnapshot, "Retry should recover snapshot");
+        True(received is not null && received.Windows.Count == 2, "Snapshot should contain both buckets");
+
+        using var doc = ReadDeckFile(Path.Combine(dir.FullName, DeckStatusExport.FileName));
+        var providers = doc.RootElement.GetProperty("providers");
+        Equal("ready", providers.GetProperty("gemini").GetProperty("state").GetString());
+        Equal(85m, providers.GetProperty("gemini").GetProperty("windows").GetProperty("five_hour").GetProperty("remaining_percent").GetDecimal());
+        Equal("ready", providers.GetProperty("claude").GetProperty("state").GetString());
+        Equal(95m, providers.GetProperty("claude").GetProperty("windows").GetProperty("five_hour").GetProperty("remaining_percent").GetDecimal());
+    }
+    finally { dir.Delete(recursive: true); }
 }
 
 static void CombinesCodexAndAntigravityWithIcons()
